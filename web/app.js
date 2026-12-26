@@ -1778,7 +1778,8 @@
       dom.otaStaSsid.focus();
       return false;
     }
-    if (payload.manifestUrl && !/^https?:\/\//i.test(payload.manifestUrl)) {
+    const lowerManifest = payload.manifestUrl.toLowerCase();
+    if (lowerManifest && !lowerManifest.startsWith('http://') && !lowerManifest.startsWith('https://')) {
       showToast('رابط manifest.json يجب أن يبدأ بـ http:// أو https://', 'error');
       dom.otaManifestUrl.focus();
       return false;

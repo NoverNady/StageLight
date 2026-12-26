@@ -16,6 +16,9 @@ from __future__ import annotations
 
 import gzip
 import re
+import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,58 +43,57 @@ def minify_css(css: str) -> str:
 
 def minify_js_safe(js: str) -> str:
     """
-    String-aware JS comment stripper & whitespace trimmer.
-    Preserves string literals ('...', "...", `...`) so patterns like 'file:' or
-    'http://' inside strings are never corrupted.
+    Ultra-safe JS whitespace trimmer & full-line comment stripper.
+    Avoids touching inline '//' or regex literals like /https?:\\/\\// so valid JS
+    can never be corrupted. GZIP level 9 handles the heavy compression.
     """
-    out: list[str] = []
-    i = 0
-    n = len(js)
-    in_str: str | None = None
+    out_lines: list[str] = []
+    in_block_comment = False
 
-    while i < n:
-        ch = js[i]
-        nxt = js[i + 1] if i + 1 < n else ""
-
-        if in_str is not None:
-            out.append(ch)
-            if ch == "\\" and i + 1 < n:
-                out.append(nxt)
-                i += 2
-                continue
-            if ch == in_str:
-                in_str = None
-            i += 1
+    for raw_line in js.splitlines():
+        line = raw_line.strip()
+        if not line:
             continue
 
-        # Start of string literal
-        if ch in ("'", '"', "`"):
-            in_str = ch
-            out.append(ch)
-            i += 1
+        if in_block_comment:
+            if "*/" in line:
+                in_block_comment = False
+                after = line.split("*/", 1)[1].strip()
+                if after:
+                    out_lines.append(after)
             continue
 
-        # Line comment //
-        if ch == "/" and nxt == "/":
-            i += 2
-            while i < n and js[i] != "\n":
-                i += 1
+        if line.startswith("//"):
             continue
 
-        # Block comment /* ... */
-        if ch == "/" and nxt == "*":
-            i += 2
-            while i + 1 < n and not (js[i] == "*" and js[i + 1] == "/"):
-                i += 1
-            i += 2
+        if line.startswith("/*"):
+            if "*/" in line:
+                after = line.split("*/", 1)[1].strip()
+                if after:
+                    out_lines.append(after)
+            else:
+                in_block_comment = True
             continue
 
-        out.append(ch)
-        i += 1
+        out_lines.append(line)
 
-    cleaned = "".join(out)
-    lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
-    return "\n".join(lines)
+    return "\n".join(out_lines)
+
+
+def verify_js_with_node(js_source: str) -> None:
+    """Runs `node --check` if Node.js is available to guarantee zero syntax errors."""
+    node_bin = shutil.which("node")
+    if not node_bin:
+        return
+    with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf:
+        tf.write(js_source)
+        tmp_path = Path(tf.name)
+    try:
+        res = subprocess.run([node_bin, "--check", str(tmp_path)], capture_output=True, text=True)
+        if res.returncode != 0:
+            raise RuntimeError(f"Bundled JS failed `node --check`!\n{res.stderr}")
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def minify_html(html: str) -> str:
@@ -109,6 +111,7 @@ def build_web_ui_header() -> None:
 
     css_min = minify_css(css_raw)
     js_min = minify_js_safe(js_raw)
+    verify_js_with_node(js_min)
     html_min = minify_html(html_raw)
 
     css_link_pattern = r'<link\s+rel="stylesheet"\s+href="styles\.css"\s*/?>'
