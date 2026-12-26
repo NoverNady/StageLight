@@ -8,7 +8,7 @@
 // ============================================================================
 // Firmware Versioning
 // ============================================================================
-#define FW_VERSION                "1.1.0"
+#define FW_VERSION                "1.2.0"
 #define MASTER_FW_VERSION         FW_VERSION
 #define SLAVE_FW_VERSION          FW_VERSION
 #define FW_VERSION_MAX_LEN        16
@@ -32,10 +32,13 @@
 #define BOARD_ID_SLAVE_2          2
 #define BOARD_ID_SLAVE_3          3
 
-// Heartbeat & timing constants
+// Heartbeat & IR timing constants
+// NOTE: An NEC 32-bit frame takes ~67.5ms to transmit; cooldowns are measured
+// strictly AFTER irsend.sendNEC() finishes so receivers have full recovery time.
 #define SLAVE_HB_INTERVAL_MS      2000UL
 #define SLAVE_OFFLINE_TIMEOUT_MS  6000UL
-#define IR_GUARD_GAP_MS           55UL
+#define IR_GUARD_GAP_MS           160UL  // Recovery gap after normal IR commands
+#define IR_POST_ON_GAP_MS         260UL  // Extra wake-up gap after KEY_ON (keyIdx 3)
 #define IR_NEC_BITS               32
 #define IR_NEC_REPEATS            0
 
@@ -53,6 +56,14 @@ enum IrFamily : uint8_t {
   IR_FAMILY_FF = 0,  // Remote 1 (0xFF prefix)
   IR_FAMILY_F7 = 1   // Remote 2 (0xF7 prefix)
 };
+
+// Exact physical hardware defaults:
+//   Master (Board #1) -> Remote 1 (0xFF)
+//   Slave  (Board #2) -> Remote 1 (0xFF)
+//   Slave  (Board #3) -> Remote 2 (0xF7)
+inline IrFamily getDefaultBoardFamily(uint8_t boardId) {
+  return (boardId == BOARD_ID_SLAVE_3) ? IR_FAMILY_F7 : IR_FAMILY_FF;
+}
 
 enum IrKeyIndex : uint8_t {
   KEY_BRIGHT_UP    = 0,
@@ -82,7 +93,7 @@ enum IrKeyIndex : uint8_t {
   KEY_COUNT        = 24
 };
 
-// Verified 24-Key NEC 32-bit IR Code Tables
+// Verified 24-Key NEC 32-bit IR Code Tables (Single Source of Truth: indices 0..23)
 // Family A (0xFF — Remote 1)
 static const uint32_t IR_TABLE_FF[KEY_COUNT] PROGMEM = {
   0xFF906FUL, // 0:  Bright+
@@ -196,7 +207,7 @@ inline uint8_t boardIdToBit(uint8_t boardId) {
 
 // ============================================================================
 // UDP Packet Formats (Port 4210)
-//   Slave  -> Master:  HB:<boardId>[:<version>]
+//   Slave  -> Master:  HB:<boardId>[:<version>[:<familyIdx>]]
 //   Master -> Slave:   CMD:<seq>:<boardMask>:<keyIdx>
 //   Master -> Slave:   CFG:<boardId>:<familyIdx>          (0=FF, 1=F7)
 //   Master -> Slave:   OTA:<seq>:<boardMask>:<url>
@@ -217,11 +228,14 @@ inline bool parseCmdPacket(const char* packet, uint32_t& outSeq, uint8_t& outMas
   return true;
 }
 
-// Backward-compatible heartbeat parser: accepts both "HB:<id>" and "HB:<id>:<version>"
+// Backward-compatible heartbeat parser:
+// Accepts "HB:<id>", "HB:<id>:<version>", and "HB:<id>:<version>:<familyIdx>".
+// outFamilyIdx is set to 0 (FF), 1 (F7), or -1 if omitted/invalid.
 inline bool parseHeartbeatPacket(const char* packet,
                                  uint8_t& outBoardId,
                                  char* outVersion = nullptr,
-                                 size_t versionBufSize = 0) {
+                                 size_t versionBufSize = 0,
+                                 int8_t* outFamilyIdx = nullptr) {
   if (!packet || strncmp(packet, "HB:", 3) != 0) return false;
   const char* p = packet + 3;
   char* endPtr = nullptr;
@@ -229,17 +243,30 @@ inline bool parseHeartbeatPacket(const char* packet,
   if (endPtr == p || idVal < 1 || idVal > BOARD_COUNT) return false;
 
   outBoardId = static_cast<uint8_t>(idVal);
-  if (outVersion && versionBufSize > 0) {
-    if (*endPtr == ':' && endPtr[1] != '\0') {
-      strncpy(outVersion, endPtr + 1, versionBufSize - 1);
-      outVersion[versionBufSize - 1] = '\0';
-      // Trim trailing whitespace/newlines
+  if (outVersion && versionBufSize > 0) outVersion[0] = '\0';
+  if (outFamilyIdx) *outFamilyIdx = -1;
+
+  if (*endPtr == ':' && endPtr[1] != '\0') {
+    const char* verStart = endPtr + 1;
+    const char* nextColon = strchr(verStart, ':');
+    size_t verLen = nextColon ? static_cast<size_t>(nextColon - verStart) : strlen(verStart);
+
+    if (outVersion && versionBufSize > 0) {
+      if (verLen >= versionBufSize) verLen = versionBufSize - 1;
+      memcpy(outVersion, verStart, verLen);
+      outVersion[verLen] = '\0';
       size_t len = strlen(outVersion);
       while (len > 0 && (outVersion[len - 1] == '\r' || outVersion[len - 1] == '\n' || outVersion[len - 1] == ' ')) {
         outVersion[--len] = '\0';
       }
-    } else {
-      outVersion[0] = '\0';
+    }
+
+    if (nextColon && nextColon[1] != '\0' && outFamilyIdx) {
+      char* famEnd = nullptr;
+      unsigned long famVal = strtoul(nextColon + 1, &famEnd, 10);
+      if (famEnd != (nextColon + 1) && famVal <= 1) {
+        *outFamilyIdx = static_cast<int8_t>(famVal);
+      }
     }
   }
   return true;

@@ -49,8 +49,8 @@ public:
       _udp(udp),
       _cueCount(0),
       _playback(PLAYBACK_IDLE),
-      _startMillis(0),
-      _pausedElapsedMs(0),
+      _runStartedMillis(0),
+      _baseElapsedMs(0),
       _nextCueIdx(0),
       _idActive(false),
       _idBoardId(0),
@@ -60,9 +60,10 @@ public:
     _config.slotToBoard[SLOT_RIGHT]  = BOARD_ID_MASTER;
     _config.slotToBoard[SLOT_CENTER] = BOARD_ID_SLAVE_2;
     _config.slotToBoard[SLOT_LEFT]   = BOARD_ID_SLAVE_3;
-    _config.boardFamily[0] = IR_FAMILY_FF;
-    _config.boardFamily[1] = IR_FAMILY_FF;
-    _config.boardFamily[2] = IR_FAMILY_FF;
+    // Exact hardware defaults: Board #1 = 0xFF, Board #2 = 0xFF, Board #3 = 0xF7
+    _config.boardFamily[0] = getDefaultBoardFamily(BOARD_ID_MASTER);
+    _config.boardFamily[1] = getDefaultBoardFamily(BOARD_ID_SLAVE_2);
+    _config.boardFamily[2] = getDefaultBoardFamily(BOARD_ID_SLAVE_3);
     _config.autoOnBeforeColor = true;
 
     resetCurtainStates();
@@ -90,20 +91,37 @@ public:
       while (batchEnd < _cueCount && _cues[batchEnd].timeMs == batchTime) {
         batchEnd++;
       }
-      fireTimestampBatch(_nextCueIdx, batchEnd);
+      fireTimestampBatch(_nextCueIdx, batchEnd, batchTime);
       _nextCueIdx = batchEnd;
     }
   }
 
   // --------------------------------------------------------------------------
+  // Single Conversion Helper: Stage Slot Mask (R/C/L) -> Physical Board Mask
+  // --------------------------------------------------------------------------
+  uint8_t slotMaskToBoardMask(uint8_t slotMask) const {
+    uint8_t boardMask = 0;
+    for (uint8_t s = 0; s < SLOT_COUNT; s++) {
+      if (slotMask & (1U << s)) {
+        boardMask |= boardIdToBit(_config.slotToBoard[s]);
+      }
+    }
+    return boardMask;
+  }
+
+  // --------------------------------------------------------------------------
   // Live & Cue Command Dispatch
   // --------------------------------------------------------------------------
-  bool dispatchSlotCommand(uint8_t slotMask, uint8_t keyIdx, bool allowAutoOn = true) {
+  bool dispatchSlotCommand(uint8_t slotMask, uint8_t keyIdx, bool allowAutoOn = true, uint32_t cueTimeMs = 0) {
     slotMask &= 0x07;
     if (slotMask == 0 || keyIdx >= KEY_COUNT) return false;
 
-    // Optional Auto-ON before color/mode if any targeted curtain is currently OFF
-    if (allowAutoOn && _config.autoOnBeforeColor && (isColorKey(keyIdx) || isModeKey(keyIdx))) {
+    // Never inject Auto-ON for explicit ON/OFF or non-color/mode keys
+    if (allowAutoOn &&
+        _config.autoOnBeforeColor &&
+        keyIdx != KEY_ON &&
+        keyIdx != KEY_OFF &&
+        (isColorKey(keyIdx) || isModeKey(keyIdx))) {
       uint8_t offMask = 0;
       for (uint8_t s = 0; s < SLOT_COUNT; s++) {
         if ((slotMask & (1U << s)) && !_curtains[s].power) {
@@ -111,11 +129,12 @@ public:
         }
       }
       if (offMask != 0) {
-        dispatchSlotCommandRaw(offMask, KEY_ON);
+        // Enqueue ON first (IrController & Slaves enforce 260ms post-ON recovery gap)
+        dispatchSlotCommandRaw(offMask, KEY_ON, cueTimeMs);
       }
     }
 
-    dispatchSlotCommandRaw(slotMask, keyIdx);
+    dispatchSlotCommandRaw(slotMask, keyIdx, cueTimeMs);
     return true;
   }
 
@@ -144,38 +163,39 @@ public:
   // Show Playback Controls
   // --------------------------------------------------------------------------
   void startShow(uint32_t fromMs = 0) {
-    _pausedElapsedMs = fromMs;
-    _startMillis = millis() - fromMs;
+    _baseElapsedMs = fromMs;
+    _runStartedMillis = millis();
     _playback = PLAYBACK_RUNNING;
     _nextCueIdx = findFirstCueAtOrAfter(fromMs);
   }
 
   void pauseShow() {
     if (_playback != PLAYBACK_RUNNING) return;
-    _pausedElapsedMs = millis() - _startMillis;
+    _baseElapsedMs = getElapsedMs();
     _playback = PLAYBACK_PAUSED;
   }
 
   void resumeShow() {
     if (_playback != PLAYBACK_PAUSED) return;
-    _startMillis = millis() - _pausedElapsedMs;
+    _runStartedMillis = millis();
     _playback = PLAYBACK_RUNNING;
   }
 
   void stopShow(bool blackout = false) {
     _playback = PLAYBACK_IDLE;
-    _pausedElapsedMs = 0;
+    _baseElapsedMs = 0;
+    _runStartedMillis = millis();
     _nextCueIdx = 0;
     if (blackout) {
-      dispatchSlotCommand(0x07, KEY_OFF, false);
+      dispatchSlotCommand(0x07, KEY_OFF, false, 0);
     }
   }
 
   void seekShow(uint32_t targetMs, bool autoStart = false) {
-    _pausedElapsedMs = targetMs;
+    _baseElapsedMs = targetMs;
     _nextCueIdx = findFirstCueAtOrAfter(targetMs);
     if (autoStart || _playback == PLAYBACK_RUNNING) {
-      _startMillis = millis() - targetMs;
+      _runStartedMillis = millis();
       _playback = PLAYBACK_RUNNING;
     } else {
       _playback = PLAYBACK_PAUSED;
@@ -276,10 +296,10 @@ public:
 
   uint32_t getElapsedMs() const {
     if (_playback == PLAYBACK_RUNNING) {
-      return millis() - _startMillis;
+      return _baseElapsedMs + static_cast<uint32_t>(millis() - _runStartedMillis);
     }
     if (_playback == PLAYBACK_PAUSED) {
-      return _pausedElapsedMs;
+      return _baseElapsedMs;
     }
     return 0;
   }
@@ -332,18 +352,19 @@ private:
     }
   }
 
-  uint8_t slotMaskToBoardMask(uint8_t slotMask) const {
-    uint8_t boardMask = 0;
-    for (uint8_t s = 0; s < SLOT_COUNT; s++) {
-      if (slotMask & (1U << s)) {
-        boardMask |= boardIdToBit(_config.slotToBoard[s]);
-      }
-    }
-    return boardMask;
-  }
-
-  void dispatchSlotCommandRaw(uint8_t slotMask, uint8_t keyIdx) {
+  void dispatchSlotCommandRaw(uint8_t slotMask, uint8_t keyIdx, uint32_t cueTimeMs) {
+    // Convert Stage Slot Mask -> Physical Board Mask in ONE place only
     const uint8_t boardMask = slotMaskToBoardMask(slotMask);
+    const IrFamily masterFam = _config.boardFamily[0];
+    const uint32_t masterCode = getIrCode(masterFam, keyIdx);
+
+    Serial.printf("[SHOW] t=%lu slotMask=%u boardMask=%u key=%u fam=%s code=0x%06lX\n",
+                  static_cast<unsigned long>(cueTimeMs),
+                  static_cast<unsigned int>(slotMask),
+                  static_cast<unsigned int>(boardMask),
+                  static_cast<unsigned int>(keyIdx),
+                  irFamilyToStr(masterFam),
+                  static_cast<unsigned long>(masterCode));
 
     // 1. Send UDP packet to slaves first (minimal skew while Master fires local IR)
     if (boardMask & 0x06) {
@@ -352,10 +373,10 @@ private:
 
     // 2. Fire local IR on Master if Master board is targeted
     if (boardMask & boardIdToBit(BOARD_ID_MASTER)) {
-      _ir.enqueueKey(_config.boardFamily[0], keyIdx);
+      _ir.enqueueKey(masterFam, keyIdx);
     }
 
-    // 3. Update tracked curtain state
+    // 3. Update tracked curtain state per stage slot
     for (uint8_t s = 0; s < SLOT_COUNT; s++) {
       if ((slotMask & (1U << s)) == 0) continue;
       CurtainState& st = _curtains[s];
@@ -376,9 +397,10 @@ private:
     }
   }
 
-  // Combines cues at the same timestamp that share the same keyIdx into ONE
-  // synchronized bitmask dispatch. Runs explicit KEY_ON cues before colors.
-  void fireTimestampBatch(uint16_t startIdx, uint16_t endIdx) {
+  // Combines cues at the exact same timestamp ONLY when they have the EXACT
+  // same keyIdx. Distinct keys at the same timestamp (e.g. R=Red, C=White, L=Blue)
+  // are dispatched separately to their respective mapped board(s).
+  void fireTimestampBatch(uint16_t startIdx, uint16_t endIdx, uint32_t batchTimeMs) {
     uint8_t keyOrder[KEY_COUNT];
     uint8_t keyMasks[KEY_COUNT];
     uint8_t uniqueKeys = 0;
@@ -403,17 +425,17 @@ private:
       }
     }
 
-    // Pass 1: Fire KEY_ON first if present in this timestamp batch
+    // Pass 1: Fire explicit KEY_ON first if present in this timestamp batch
     for (uint8_t k = 0; k < uniqueKeys; k++) {
       if (keyOrder[k] == KEY_ON) {
-        dispatchSlotCommand(keyMasks[k], KEY_ON, false);
+        dispatchSlotCommand(keyMasks[k], KEY_ON, false, batchTimeMs);
       }
     }
 
-    // Pass 2: Fire all other keys in order of appearance
+    // Pass 2: Fire all other keys strictly to their own slot masks
     for (uint8_t k = 0; k < uniqueKeys; k++) {
       if (keyOrder[k] != KEY_ON) {
-        dispatchSlotCommand(keyMasks[k], keyOrder[k], true);
+        dispatchSlotCommand(keyMasks[k], keyOrder[k], true, batchTimeMs);
       }
     }
   }
@@ -451,28 +473,28 @@ private:
     const unsigned long now = millis();
     if (static_cast<long>(now - _idNextStepMs) < 0) return;
 
-    // Visual blink sequence: ON + White -> OFF -> ON + White -> OFF -> Restore
+    // Visual blink sequence spaced comfortably for post-ON 260ms + 160ms IR gaps
     switch (_idStep) {
       case 0:
         dispatchBoardDirect(_idBoardId, KEY_ON);
         dispatchBoardDirect(_idBoardId, KEY_WHITE);
-        _idNextStepMs = now + 350;
+        _idNextStepMs = now + 600;
         _idStep = 1;
         break;
       case 1:
         dispatchBoardDirect(_idBoardId, KEY_OFF);
-        _idNextStepMs = now + 350;
+        _idNextStepMs = now + 450;
         _idStep = 2;
         break;
       case 2:
         dispatchBoardDirect(_idBoardId, KEY_ON);
         dispatchBoardDirect(_idBoardId, KEY_WHITE);
-        _idNextStepMs = now + 350;
+        _idNextStepMs = now + 600;
         _idStep = 3;
         break;
       case 3:
         dispatchBoardDirect(_idBoardId, KEY_OFF);
-        _idNextStepMs = now + 300;
+        _idNextStepMs = now + 450;
         _idStep = 4;
         break;
       default:
@@ -506,7 +528,7 @@ private:
     if (!prefs.begin("stagelight", false)) {
       return false;
     }
-    prefs.putUChar("cfg_ver", 1);
+    prefs.putUChar("cfg_ver", 2);
     prefs.putBytes("slot_map", _config.slotToBoard, SLOT_COUNT);
     uint8_t fams[BOARD_COUNT];
     for (uint8_t b = 0; b < BOARD_COUNT; b++) {
@@ -523,7 +545,8 @@ private:
     if (!prefs.begin("stagelight", true)) {
       return;
     }
-    if (prefs.getUChar("cfg_ver", 0) == 1) {
+    const uint8_t cfgVer = prefs.getUChar("cfg_ver", 0);
+    if (cfgVer == 1 || cfgVer == 2) {
       uint8_t slotMap[SLOT_COUNT] = { BOARD_ID_MASTER, BOARD_ID_SLAVE_2, BOARD_ID_SLAVE_3 };
       if (prefs.getBytes("slot_map", slotMap, SLOT_COUNT) == SLOT_COUNT) {
         uint8_t seen = 0;
@@ -536,7 +559,11 @@ private:
           memcpy(_config.slotToBoard, slotMap, SLOT_COUNT);
         }
       }
-      uint8_t fams[BOARD_COUNT] = { 0, 0, 0 };
+      uint8_t fams[BOARD_COUNT] = {
+        static_cast<uint8_t>(getDefaultBoardFamily(BOARD_ID_MASTER)),
+        static_cast<uint8_t>(getDefaultBoardFamily(BOARD_ID_SLAVE_2)),
+        static_cast<uint8_t>(getDefaultBoardFamily(BOARD_ID_SLAVE_3))
+      };
       if (prefs.getBytes("families", fams, BOARD_COUNT) == BOARD_COUNT) {
         for (uint8_t b = 0; b < BOARD_COUNT; b++) {
           _config.boardFamily[b] = (fams[b] == 1) ? IR_FAMILY_F7 : IR_FAMILY_FF;
@@ -587,8 +614,8 @@ private:
   ShowCue _cues[MAX_SHOW_CUES];
   uint16_t _cueCount;
   PlaybackState _playback;
-  unsigned long _startMillis;
-  uint32_t _pausedElapsedMs;
+  unsigned long _runStartedMillis;
+  uint32_t _baseElapsedMs;
   uint16_t _nextCueIdx;
 
   CurtainState _curtains[SLOT_COUNT];

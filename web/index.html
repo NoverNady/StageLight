@@ -194,7 +194,7 @@
         </div>
 
         <!-- ==================== TAB 2: SHOW TIMELINE ==================== -->
-        <div role="tabpanel" id="panel-timeline" aria-labelledby="tab-timeline" hidden="until-found">
+        <div role="tabpanel" id="panel-timeline" aria-labelledby="tab-timeline" hidden>
           <div class="panel-inner">
             <!-- Playback Console -->
             <div class="card playback-card">
@@ -332,6 +332,7 @@
                     </svg>
                     <span>حفظ على الجهاز</span>
                   </button>
+                  <button type="button" id="btn-load-test-show" class="btn btn-secondary btn-sm">تحميل عرض الاختبار</button>
                   <button type="button" id="btn-export-json" class="btn btn-secondary btn-sm">تصدير JSON</button>
                   <button type="button" id="btn-import-json" class="btn btn-secondary btn-sm">استيراد JSON</button>
                   <button type="button" id="btn-clear-cues" class="btn btn-danger-outline btn-sm">مسح الكل</button>
@@ -348,7 +349,7 @@
         </div>
 
         <!-- ==================== TAB 3: SETTINGS ==================== -->
-        <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" hidden="until-found">
+        <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" hidden>
           <div class="panel-inner">
             <form id="settings-form" class="settings-grid">
               <!-- Stage Slot Mapping -->
@@ -435,7 +436,7 @@
         </div>
 
         <!-- ==================== TAB 4: DUAL-MODE OTA UPDATES ==================== -->
-        <div role="tabpanel" id="panel-ota" aria-labelledby="tab-ota" hidden="until-found">
+        <div role="tabpanel" id="panel-ota" aria-labelledby="tab-ota" hidden>
           <div class="panel-inner">
             <!-- Show Running Guard Banner -->
             <div id="ota-show-guard" class="ota-alert ota-alert-warn" role="alert" hidden>
@@ -493,7 +494,7 @@
 
                 <div class="form-field">
                   <label for="ota-manifest-url" class="field-label">رابط ملف manifest.json (HTTP أو HTTPS)</label>
-                  <input id="ota-manifest-url" type="url" maxlength="255" dir="ltr" placeholder="https://raw.githubusercontent.com/<user>/<repo>/main/ota/manifest.json">
+                  <input id="ota-manifest-url" type="url" maxlength="255" dir="ltr" placeholder="https://raw.githubusercontent.com/NoverNady/StageLight/main/ota/manifest.json">
                 </div>
 
                 <div class="ota-action-row">

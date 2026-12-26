@@ -7,18 +7,25 @@
 
 // Non-blocking single-shot NEC IR controller.
 // Sends strictly ONE clean 32-bit NEC frame (0 repeats) per command and
-// enforces a non-blocking guard gap (IR_GUARD_GAP_MS) between consecutive
-// transmissions so receivers wrapped directly on the IR LED never flicker.
+// measures recovery cooldown strictly AFTER irsend.sendNEC() finishes:
+//   - 160ms guard gap after normal commands
+//   - 260ms wake-up gap after KEY_ON (keyIdx 3)
 class IrController {
 public:
   static const uint8_t QUEUE_CAPACITY = 24;
+
+  struct QueueItem {
+    uint32_t code;
+    uint8_t  keyIdx;
+  };
 
   explicit IrController(uint16_t irPin)
     : _irsend(irPin),
       _head(0),
       _tail(0),
       _count(0),
-      _lastSendMs(0),
+      _lastSendEndMs(0),
+      _requiredGapMs(IR_GUARD_GAP_MS),
       _hasSentOnce(false) {}
 
   void begin() {
@@ -26,35 +33,38 @@ public:
     _head = 0;
     _tail = 0;
     _count = 0;
+    _lastSendEndMs = 0;
+    _requiredGapMs = IR_GUARD_GAP_MS;
     _hasSentOnce = false;
-  }
-
-  // Enqueues a raw 32-bit NEC code. If the bus is idle and the guard gap has
-  // elapsed, transmits immediately for lowest possible live-control latency.
-  bool enqueueCode(uint32_t necCode) {
-    if (necCode == 0) return false;
-
-    const unsigned long now = millis();
-    if (_count == 0 && (!_hasSentOnce || (now - _lastSendMs) >= IR_GUARD_GAP_MS)) {
-      transmitNow(necCode, now);
-      return true;
-    }
-
-    if (_count >= QUEUE_CAPACITY) {
-      // Queue full: drop oldest item to keep live responsiveness
-      _head = (_head + 1) % QUEUE_CAPACITY;
-      _count--;
-    }
-
-    _queue[_tail] = necCode;
-    _tail = (_tail + 1) % QUEUE_CAPACITY;
-    _count++;
-    return true;
   }
 
   bool enqueueKey(IrFamily family, uint8_t keyIdx) {
     if (keyIdx >= KEY_COUNT) return false;
-    return enqueueCode(getIrCode(family, keyIdx));
+    return enqueueCode(getIrCode(family, keyIdx), keyIdx);
+  }
+
+  // Enqueues a 32-bit NEC code. If the bus is idle and the required post-send
+  // recovery gap has elapsed, transmits immediately for low live latency.
+  bool enqueueCode(uint32_t necCode, uint8_t keyIdx = KEY_WHITE) {
+    if (necCode == 0) return false;
+
+    const unsigned long now = millis();
+    if (_count == 0 && (!_hasSentOnce || (now - _lastSendEndMs) >= _requiredGapMs)) {
+      transmitNow(necCode, keyIdx);
+      return true;
+    }
+
+    if (_count >= QUEUE_CAPACITY) {
+      // Queue full: drop oldest item to preserve live responsiveness
+      _head = (_head + 1) % QUEUE_CAPACITY;
+      _count--;
+    }
+
+    _queue[_tail].code   = necCode;
+    _queue[_tail].keyIdx = keyIdx;
+    _tail = (_tail + 1) % QUEUE_CAPACITY;
+    _count++;
+    return true;
   }
 
   // Call every loop() iteration — completely non-blocking.
@@ -62,14 +72,14 @@ public:
     if (_count == 0) return;
 
     const unsigned long now = millis();
-    if (_hasSentOnce && (now - _lastSendMs) < IR_GUARD_GAP_MS) {
+    if (_hasSentOnce && (now - _lastSendEndMs) < _requiredGapMs) {
       return;
     }
 
-    uint32_t code = _queue[_head];
+    const QueueItem item = _queue[_head];
     _head = (_head + 1) % QUEUE_CAPACITY;
     _count--;
-    transmitNow(code, now);
+    transmitNow(item.code, item.keyIdx);
   }
 
   void clear() {
@@ -82,20 +92,27 @@ public:
     return _count;
   }
 
+  unsigned long getRequiredGapMs() const {
+    return _requiredGapMs;
+  }
+
 private:
-  void transmitNow(uint32_t necCode, unsigned long now) {
-    // Strictly single-shot NEC frame (0 repeats) to prevent LED floodlight flicker
+  void transmitNow(uint32_t necCode, uint8_t keyIdx) {
+    // Strictly single-shot NEC frame (0 repeats) to prevent floodlight flicker
     _irsend.sendNEC(necCode, IR_NEC_BITS, IR_NEC_REPEATS);
-    _lastSendMs = now;
-    _hasSentOnce = true;
+    // CRITICAL: Capture timestamp AFTER sendNEC() (~67.5ms) completes!
+    _lastSendEndMs = millis();
+    _requiredGapMs = (keyIdx == KEY_ON) ? IR_POST_ON_GAP_MS : IR_GUARD_GAP_MS;
+    _hasSentOnce   = true;
   }
 
   IRsend _irsend;
-  uint32_t _queue[QUEUE_CAPACITY];
+  QueueItem _queue[QUEUE_CAPACITY];
   uint8_t _head;
   uint8_t _tail;
   uint8_t _count;
-  unsigned long _lastSendMs;
+  unsigned long _lastSendEndMs;
+  unsigned long _requiredGapMs;
   bool _hasSentOnce;
 };
 

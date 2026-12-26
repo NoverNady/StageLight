@@ -52,6 +52,21 @@
   const MAX_CUES = 100;
   const MOCK_STORAGE_KEY = 'stagelight_mock_v1';
 
+  // Diagnostic test show (matches shows/test_show.json)
+  const TEST_SHOW_CUES = [
+    { timeMs: 0,     mask: 7, keyIdx: 3,  label: 'تشغيل الكل - بداية الاختبار' },
+    { timeMs: 2000,  mask: 7, keyIdx: 7,  label: 'أبيض للكل - تأكيد التزامن' },
+    { timeMs: 5000,  mask: 1, keyIdx: 4,  label: 'اختبار الستارة اليمنى - أحمر' },
+    { timeMs: 8000,  mask: 2, keyIdx: 5,  label: 'اختبار الستارة الوسطى - أخضر' },
+    { timeMs: 11000, mask: 4, keyIdx: 6,  label: 'اختبار الستارة اليسرى - أزرق' },
+    { timeMs: 14000, mask: 1, keyIdx: 4,  label: 'تزامن مختلف - يمين أحمر' },
+    { timeMs: 14000, mask: 2, keyIdx: 7,  label: 'تزامن مختلف - وسط أبيض' },
+    { timeMs: 14000, mask: 4, keyIdx: 6,  label: 'تزامن مختلف - شمال أزرق' },
+    { timeMs: 18000, mask: 7, keyIdx: 20, label: 'تزامن الكل - أصفر' },
+    { timeMs: 21000, mask: 7, keyIdx: 13, label: 'تزامن الكل - سماوي' },
+    { timeMs: 24000, mask: 7, keyIdx: 2,  label: 'إطفاء الكل - نهاية الاختبار' }
+  ];
+
   const IS_MOCK_MODE = (
     window.location.protocol === 'file:' ||
     window.location.hostname === 'localhost' ||
@@ -107,14 +122,14 @@
       this.autoOnBeforeColor = true;
       this.mapping = { right: 1, center: 2, left: 3 };
       this.boards = [
-        { id: 1, online: true, family: 'FF', ip: '192.168.4.1', lastSeenMs: 0, version: '1.1.0', otaState: 'IDLE', otaDetail: '' },
-        { id: 2, online: true, family: 'FF', ip: '192.168.4.2', lastSeenMs: 320, version: '1.1.0', otaState: 'IDLE', otaDetail: '' },
-        { id: 3, online: true, family: 'F7', ip: '192.168.4.3', lastSeenMs: 510, version: '1.1.0', otaState: 'IDLE', otaDetail: '' }
+        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.2.0', otaState: 'IDLE', otaDetail: '' },
+        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.2.0', otaState: 'IDLE', otaDetail: '' },
+        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.2.0', otaState: 'IDLE', otaDetail: '' }
       ];
       this.otaConfig = {
         staSsid: 'TheaterWiFi',
         staPass: 'demo-pass',
-        manifestUrl: 'https://raw.githubusercontent.com/<user>/<repo>/main/ota/manifest.json'
+        manifestUrl: 'https://raw.githubusercontent.com/NoverNady/StageLight/main/ota/manifest.json'
       };
       this.stagedSlave = { available: false, size: 0 };
       this.otaManifest = {
@@ -161,7 +176,11 @@
         }
         if (parsed.families) {
           for (const b of this.boards) {
-            if (parsed.families[String(b.id)]) b.family = parsed.families[String(b.id)];
+            if (parsed.families[String(b.id)]) {
+              b.family = parsed.families[String(b.id)];
+              b.reportedFamily = b.family;
+              b.familySynced = true;
+            }
           }
         }
       } catch (_) { /* ignore storage errors */ }
@@ -333,7 +352,11 @@
       if (payload.families) {
         for (const b of this.boards) {
           const f = payload.families[String(b.id)];
-          if (f === 'FF' || f === 'F7') b.family = f;
+          if (f === 'FF' || f === 'F7') {
+            b.family = f;
+            b.reportedFamily = f;
+            b.familySynced = true;
+          }
         }
       }
       if (typeof payload.autoOnBeforeColor === 'boolean') {
@@ -715,6 +738,7 @@
     cueCountBadge:    document.getElementById('cue-count-badge'),
     unsavedBadge:     document.getElementById('unsaved-badge'),
     btnSaveCues:      document.getElementById('btn-save-cues'),
+    btnLoadTestShow:  document.getElementById('btn-load-test-show'),
     btnExportJson:    document.getElementById('btn-export-json'),
     btnImportJson:    document.getElementById('btn-import-json'),
     btnClearCues:     document.getElementById('btn-clear-cues'),
@@ -793,7 +817,7 @@
   }
 
   // ==========================================================================
-  // Accessible Tab Switching (RTL-aware keyboard + hidden="until-found")
+  // Accessible Tab Switching (RTL-aware keyboard)
   // ==========================================================================
   function activateTab(targetTab, focusTab = false) {
     dom.tabs.forEach((tab, idx) => {
@@ -805,7 +829,7 @@
       if (selected) {
         panel.removeAttribute('hidden');
       } else {
-        panel.hidden = 'until-found';
+        panel.hidden = true;
       }
     });
 
@@ -830,13 +854,6 @@
 
         e.preventDefault();
         activateTab(dom.tabs[nextIdx], true);
-      });
-    });
-
-    // Sync tab state when browser find-in-page reveals a hidden="until-found" panel
-    dom.panels.forEach((panel, idx) => {
-      panel.addEventListener('beforematch', () => {
-        activateTab(dom.tabs[idx], false);
       });
     });
   }
@@ -1367,9 +1384,38 @@
     reader.readAsText(file, 'utf-8');
   }
 
+  function loadTestShow() {
+    appState.cues = sortCuesStable(TEST_SHOW_CUES.map((c) => ({ ...c })));
+    appState.cuesDirty = true;
+    resetCueForm();
+    renderCueList();
+    showToast('تم تحميل عرض الاختبار (11 أمر) — اضغط «حفظ على الجهاز» أو «تشغيل»', 'success');
+  }
+
   // ==========================================================================
   // Settings Panel (Mapping, IR Family, Identify)
   // ==========================================================================
+  function updateFamilySyncBadge(el, board) {
+    if (!el) return;
+    el.classList.remove('is-synced', 'is-mismatch');
+    const rep = board.reportedFamily || '';
+    if (board.id === 1) {
+      el.classList.add('is-synced');
+      el.textContent = `مؤكد على الماستر: 0x${board.family}`;
+    } else if (!board.online) {
+      el.textContent = 'اللوحة غير متصلة';
+    } else if (!rep) {
+      el.classList.add('is-mismatch');
+      el.textContent = 'بانتظار تأكيد اللوحة (جارٍ المزامنة)...';
+    } else if (board.familySynced || rep === board.family) {
+      el.classList.add('is-synced');
+      el.textContent = `مؤكد من اللوحة: 0x${rep} ✓`;
+    } else {
+      el.classList.add('is-mismatch');
+      el.textContent = `غير متطابق (اللوحة على 0x${rep}) — جارٍ المزامنة...`;
+    }
+  }
+
   function renderSettings(state, forcePopulate = false) {
     if (!state) return;
 
@@ -1381,16 +1427,18 @@
       appState.configInitialized = true;
       buildBoardConfigCards(state.boards);
     } else {
-      // Live-update only online status & IP without clobbering unsaved radio edits
+      // Live-update online status, IP, and confirmed heartbeat family without clobbering radio edits
       state.boards.forEach((b) => {
         const card = dom.boardsConfigList.querySelector(`[data-board-id="${b.id}"]`);
         if (!card) return;
         const badge = card.querySelector('.curtain-online');
         const lbl = card.querySelector('.online-label');
         const ipEl = card.querySelector('.board-ip');
+        const famSyncEl = card.querySelector('.family-sync-badge');
         badge.dataset.online = String(Boolean(b.online));
         lbl.textContent = b.online ? 'متصل' : 'غير متصل';
         ipEl.textContent = b.ip || 'بانتظار الاتصال...';
+        updateFamilySyncBadge(famSyncEl, b);
       });
     }
   }
@@ -1422,7 +1470,11 @@
       ip.className = 'board-ip';
       ip.textContent = b.ip || 'بانتظار الاتصال...';
 
-      info.append(titleRow, ip);
+      const famSync = document.createElement('span');
+      famSync.className = 'family-sync-badge';
+      updateFamilySyncBadge(famSync, b);
+
+      info.append(titleRow, ip, famSync);
 
       const controls = document.createElement('div');
       controls.className = 'board-controls';
@@ -1925,6 +1977,7 @@
     dom.cueForm.addEventListener('submit', handleCueFormSubmit);
     dom.btnCueCancel.addEventListener('click', resetCueForm);
     dom.btnSaveCues.addEventListener('click', () => saveCuesToDevice(false));
+    dom.btnLoadTestShow.addEventListener('click', loadTestShow);
     dom.btnExportJson.addEventListener('click', exportCuesJson);
     dom.btnImportJson.addEventListener('click', () => dom.importFileInput.click());
     dom.importFileInput.addEventListener('change', (e) => {

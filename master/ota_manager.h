@@ -16,7 +16,7 @@
 #include "udp_sync.h"
 #include "show_engine.h"
 
-#define OTA_DEFAULT_MANIFEST_URL "https://raw.githubusercontent.com/<user>/<repo>/main/ota/manifest.json"
+#define OTA_DEFAULT_MANIFEST_URL "https://raw.githubusercontent.com/NoverNady/StageLight/main/ota/manifest.json"
 #define OTA_SLAVE_BIN_PATH       "/ota/slave.bin"
 #define OTA_SLAVE_TMP_PATH       "/ota/slave.tmp"
 #define OTA_LOCAL_SLAVE_URL      "http://192.168.4.1/ota/slave.bin"

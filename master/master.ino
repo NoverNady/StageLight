@@ -125,14 +125,16 @@ static void handleGetState() {
   JsonArray boards = SL_ADD_ARRAY(doc, "boards");
   for (uint8_t b = 1; b <= BOARD_COUNT; b++) {
     JsonObject obj = SL_ARRAY_ADD_OBJ(boards);
-    obj["id"]         = b;
-    obj["online"]     = udpSync.isBoardOnline(b);
-    obj["family"]     = irFamilyToStr(cfg.boardFamily[b - 1]);
-    obj["ip"]         = udpSync.getBoardIpString(b);
-    obj["lastSeenMs"] = udpSync.getLastSeenAgoMs(b);
-    obj["version"]    = udpSync.getBoardVersion(b);
-    obj["otaState"]   = udpSync.getBoardOtaState(b);
-    obj["otaDetail"]  = udpSync.getBoardOtaDetail(b);
+    obj["id"]             = b;
+    obj["online"]         = udpSync.isBoardOnline(b);
+    obj["family"]         = irFamilyToStr(cfg.boardFamily[b - 1]);
+    obj["reportedFamily"] = udpSync.getBoardReportedFamilyStr(b);
+    obj["familySynced"]   = udpSync.isBoardFamilySynced(b);
+    obj["ip"]             = udpSync.getBoardIpString(b);
+    obj["lastSeenMs"]     = udpSync.getLastSeenAgoMs(b);
+    obj["version"]        = udpSync.getBoardVersion(b);
+    obj["otaState"]       = udpSync.getBoardOtaState(b);
+    obj["otaDetail"]      = udpSync.getBoardOtaDetail(b);
   }
 
   static const char* SLOT_NAMES[SLOT_COUNT] = { "right", "center", "left" };

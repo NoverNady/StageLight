@@ -3,20 +3,23 @@
  * StageLight — Shadow Theater 3-Curtain RGB Lighting Controller
  * SLAVE FIRMWARE (NodeMCU V3 / ESP-12E / ESP8266) — With Dual-Mode OTA Support
  * ============================================================================
- * UNIFIED OTA SLAVE_ID SAFETY:
- *   - On first boot of a brand-new board, `DEFAULT_SLAVE_ID` (2 or 3) is saved
- *     into EEPROM with magic header 0x534C + XOR checksum.
- *   - On all future OTA updates using ONE unified `slave.bin`, each NodeMCU
- *     keeps its persisted EEPROM ID intact!
- *   - Need to change a board's ID later? Open Serial Monitor (115200) and send:
- *       SETID 2   or   SETID 3   (reboots with new persisted ID)
+ * UNIFIED OTA SLAVE_ID & REMOTE FAMILY PERSISTENCE:
+ *   - Persists BOTH `slaveId` (2 or 3) AND `remoteFamily` (0=0xFF, 1=0xF7) in
+ *     EEPROM with magic header 0x534C + version + XOR checksum.
+ *   - Defaults if uninitialized: Slave #2 -> 0xFF (Remote 1), Slave #3 -> 0xF7 (Remote 2).
+ *   - Updating via ONE unified `slave.bin` preserves both EEPROM `slaveId` and
+ *     `remoteFamily` intact!
+ *   - Receiving `CFG:<boardId>:<familyIdx>` from Master updates `activeFamily`
+ *     and writes EEPROM only if changed.
+ *   - Serial Monitor helpers (115200 baud):
+ *       SETID 2  |  SETID 3  |  SETFAM FF  |  SETFAM F7  |  ID
  *
  * IR Emitter:    D2 (GPIO 4) driving 2N2222 NPN low-side switch -> IR LED
  * Wi-Fi STA:     Connects to Master SoftAP "StageLight" / "12345678"
  * UDP Sync Port: 4210
- *   - Sends HB:<id>:<version> to 192.168.4.1:4210 every 2000ms
+ *   - Sends HB:<id>:<version>:<familyIdx> to 192.168.4.1:4210 every 2000ms
  *   - Receives CMD:<seq>:<mask>:<keyIdx> (deduplicated by seq)
- *   - Receives CFG:<boardId>:<familyIdx> (dynamic 0xFF / 0xF7 override)
+ *   - Receives CFG:<boardId>:<familyIdx> (dynamic 0xFF / 0xF7 override + EEPROM persist)
  *   - Receives OTA:<seq>:<mask>:<url>    (deduplicated by seq, pulls .bin over HTTP)
  *   - Sends OTAST:<id>:<state>:<detail>  (DOWNLOADING / FLASHING / REBOOTING / ERROR)
  *
@@ -27,8 +30,9 @@
  */
 
 // ==================== FIRST-FLASH DEFAULT CONFIGURATION ====================
-#define DEFAULT_SLAVE_ID       3 // Used ONLY if EEPROM is uninitialized (2 or 3)
-#define DEFAULT_REMOTE_FAMILY  IR_FAMILY_F7   // IR_FAMILY_FF (0xFF) or IR_FAMILY_F7 (0xF7)
+#define DEFAULT_SLAVE_ID       2  // Used ONLY if EEPROM is uninitialized (2 or 3)
+// Default remote family when EEPROM is uninitialized is derived automatically
+// from slaveId: Slave #2 -> 0xFF (Remote 1), Slave #3 -> 0xF7 (Remote 2).
 // ===========================================================================
 
 #include <Arduino.h>
@@ -44,16 +48,30 @@
   #error "DEFAULT_SLAVE_ID must be 2 or 3"
 #endif
 
-// EEPROM layout for persistent Slave ID across unified OTA flashes
-static const uint16_t EEPROM_MAGIC   = 0x534C; // "SL"
-static const uint8_t  EEPROM_VERSION = 1;
-static const size_t   EEPROM_SIZE    = 16;
+// EEPROM layout (v2 persists slaveId + remoteFamily; migrates cleanly from v1)
+static const uint16_t EEPROM_MAGIC      = 0x534C; // "SL"
+static const uint8_t  EEPROM_VERSION_V1 = 1;
+static const uint8_t  EEPROM_VERSION_V2 = 2;
+static const size_t   EEPROM_SIZE       = 16;
 
-struct SlaveIdRecord {
+struct SlaveEepromV1 {
   uint16_t magic;
   uint8_t  version;
   uint8_t  slaveId;
   uint8_t  checksum;
+};
+
+struct SlaveEepromV2 {
+  uint16_t magic;
+  uint8_t  version;
+  uint8_t  slaveId;
+  uint8_t  remoteFamily; // 0 = IR_FAMILY_FF, 1 = IR_FAMILY_F7
+  uint8_t  checksum;
+};
+
+struct IrQueueItem {
+  uint32_t code;
+  uint8_t  keyIdx;
 };
 
 static const uint16_t SLAVE_IR_PIN = D2; // GPIO 4 on NodeMCU V3
@@ -63,10 +81,10 @@ static const IPAddress MASTER_IP(192, 168, 4, 1);
 IRsend  irsend(SLAVE_IR_PIN);
 WiFiUDP udp;
 
-// Active board identity loaded from EEPROM in setup()
+// Active board identity & remote family loaded from EEPROM in setup()
 static uint8_t  slaveId      = DEFAULT_SLAVE_ID;
 static uint8_t  myBoardBit   = static_cast<uint8_t>(1U << (DEFAULT_SLAVE_ID - 1));
-static IrFamily activeFamily = DEFAULT_REMOTE_FAMILY;
+static IrFamily activeFamily = getDefaultBoardFamily(DEFAULT_SLAVE_ID);
 
 // Separate sequence deduplication for CMD and OTA packets
 static bool     hasLastCmdSeq = false;
@@ -79,75 +97,108 @@ static bool          pendingOta        = false;
 static char          pendingOtaUrl[OTA_URL_MAX_LEN] = { 0 };
 static unsigned long pendingOtaStartAt = 0;
 
-// Non-blocking IR transmit ring buffer (enforces 55ms guard gap, 0 repeats)
-static uint32_t      irQueue[IR_QUEUE_CAP];
-static uint8_t       irHead        = 0;
-static uint8_t       irTail        = 0;
-static uint8_t       irCount       = 0;
-static unsigned long irLastSendMs  = 0;
-static bool          irHasSentOnce = false;
+// Non-blocking IR transmit ring buffer (enforces post-send 160ms / 260ms-after-ON gaps)
+static IrQueueItem   irQueue[IR_QUEUE_CAP];
+static uint8_t       irHead          = 0;
+static uint8_t       irTail          = 0;
+static uint8_t       irCount         = 0;
+static unsigned long irLastSendEndMs = 0;
+static unsigned long irRequiredGapMs = IR_GUARD_GAP_MS;
+static bool          irHasSentOnce   = false;
 
 // Heartbeat & Wi-Fi reconnection tracking
 static unsigned long lastHbMs         = 0;
 static bool          wasConnected     = false;
 static unsigned long lastReconnectTry = 0;
 
-// Serial CLI buffer for optional "SETID 2/3" helper
+// Serial CLI buffer for optional "SETID 2/3", "SETFAM FF/F7", "ID" helpers
 static char   serialLine[32];
 static size_t serialLinePos = 0;
 
 // ============================================================================
-// EEPROM Persistent Slave ID
+// EEPROM Persistent Slave ID + Remote Family (v2 with v1 migration)
 // ============================================================================
-static uint8_t computeRecordChecksum(uint16_t magic, uint8_t ver, uint8_t id) {
+static uint8_t computeV1Checksum(uint16_t magic, uint8_t ver, uint8_t id) {
   return static_cast<uint8_t>(((magic >> 8) & 0xFF) ^ (magic & 0xFF) ^ ver ^ id);
 }
 
-static void saveSlaveIdToEeprom(uint8_t id) {
+static uint8_t computeV2Checksum(uint16_t magic, uint8_t ver, uint8_t id, uint8_t fam) {
+  return static_cast<uint8_t>(((magic >> 8) & 0xFF) ^ (magic & 0xFF) ^ ver ^ id ^ fam);
+}
+
+static void saveSlaveConfigToEeprom(uint8_t id, IrFamily fam) {
   if (id < 2 || id > 3) return;
-  SlaveIdRecord rec;
-  rec.magic    = EEPROM_MAGIC;
-  rec.version  = EEPROM_VERSION;
-  rec.slaveId  = id;
-  rec.checksum = computeRecordChecksum(rec.magic, rec.version, rec.slaveId);
+  SlaveEepromV2 rec;
+  rec.magic        = EEPROM_MAGIC;
+  rec.version      = EEPROM_VERSION_V2;
+  rec.slaveId      = id;
+  rec.remoteFamily = (fam == IR_FAMILY_F7) ? 1 : 0;
+  rec.checksum     = computeV2Checksum(rec.magic, rec.version, rec.slaveId, rec.remoteFamily);
   EEPROM.put(0, rec);
   EEPROM.commit();
 }
 
-static uint8_t loadOrInitSlaveId() {
+static void loadOrInitSlaveConfig() {
   EEPROM.begin(EEPROM_SIZE);
-  SlaveIdRecord rec;
-  EEPROM.get(0, rec);
 
-  const uint8_t expected = computeRecordChecksum(rec.magic, rec.version, rec.slaveId);
-  if (rec.magic == EEPROM_MAGIC &&
-      rec.version == EEPROM_VERSION &&
-      (rec.slaveId == 2 || rec.slaveId == 3) &&
-      rec.checksum == expected) {
-    return rec.slaveId;
+  // 1. Check for v2 record (slaveId + remoteFamily)
+  SlaveEepromV2 v2;
+  EEPROM.get(0, v2);
+  if (v2.magic == EEPROM_MAGIC &&
+      v2.version == EEPROM_VERSION_V2 &&
+      (v2.slaveId == 2 || v2.slaveId == 3) &&
+      v2.remoteFamily <= 1 &&
+      v2.checksum == computeV2Checksum(v2.magic, v2.version, v2.slaveId, v2.remoteFamily)) {
+    slaveId      = v2.slaveId;
+    activeFamily = (v2.remoteFamily == 1) ? IR_FAMILY_F7 : IR_FAMILY_FF;
+    return;
   }
 
-  saveSlaveIdToEeprom(DEFAULT_SLAVE_ID);
-  return DEFAULT_SLAVE_ID;
+  // 2. Migrate cleanly from v1 record (preserving slaveId, initializing family from hardware default)
+  SlaveEepromV1 v1;
+  EEPROM.get(0, v1);
+  if (v1.magic == EEPROM_MAGIC &&
+      v1.version == EEPROM_VERSION_V1 &&
+      (v1.slaveId == 2 || v1.slaveId == 3) &&
+      v1.checksum == computeV1Checksum(v1.magic, v1.version, v1.slaveId)) {
+    slaveId      = v1.slaveId;
+    activeFamily = getDefaultBoardFamily(slaveId);
+    saveSlaveConfigToEeprom(slaveId, activeFamily);
+    return;
+  }
+
+  // 3. Fresh board: initialize from compile-time default and persist
+  slaveId      = DEFAULT_SLAVE_ID;
+  activeFamily = getDefaultBoardFamily(slaveId);
+  saveSlaveConfigToEeprom(slaveId, activeFamily);
 }
 
 // ============================================================================
-// Non-blocking Single-Shot NEC IR Transmission
+// Non-blocking Single-Shot NEC IR Transmission (Post-Send Cooldowns)
 // ============================================================================
-static void transmitIrNow(uint32_t code, unsigned long now) {
+static void transmitIrNow(uint32_t code, uint8_t keyIdx) {
   // Single clean NEC frame (0 repeats) to eliminate floodlight flicker
   irsend.sendNEC(code, IR_NEC_BITS, IR_NEC_REPEATS);
-  irLastSendMs = now;
-  irHasSentOnce = true;
+  // CRITICAL: Measure cooldown AFTER sendNEC() (~67.5ms) completes!
+  irLastSendEndMs = millis();
+  irRequiredGapMs = (keyIdx == KEY_ON) ? IR_POST_ON_GAP_MS : IR_GUARD_GAP_MS;
+  irHasSentOnce   = true;
 }
 
-static void enqueueIrKey(uint8_t keyIdx) {
+static void enqueueIrKey(uint8_t keyIdx, uint32_t seq) {
   const uint32_t code = getIrCode(activeFamily, keyIdx);
   if (code == 0) return;
 
+  Serial.printf("[SLAVE id=%u fam=%s] seq=%lu key=%u code=0x%06lX\n",
+                static_cast<unsigned int>(slaveId),
+                irFamilyToStr(activeFamily),
+                static_cast<unsigned long>(seq),
+                static_cast<unsigned int>(keyIdx),
+                static_cast<unsigned long>(code));
+
   const unsigned long now = millis();
-  if (irCount == 0 && (!irHasSentOnce || (now - irLastSendMs) >= IR_GUARD_GAP_MS)) {
-    transmitIrNow(code, now);
+  if (irCount == 0 && (!irHasSentOnce || (now - irLastSendEndMs) >= irRequiredGapMs)) {
+    transmitIrNow(code, keyIdx);
     return;
   }
 
@@ -156,7 +207,8 @@ static void enqueueIrKey(uint8_t keyIdx) {
     irCount--;
   }
 
-  irQueue[irTail] = code;
+  irQueue[irTail].code   = code;
+  irQueue[irTail].keyIdx = keyIdx;
   irTail = (irTail + 1) % IR_QUEUE_CAP;
   irCount++;
 }
@@ -164,14 +216,14 @@ static void enqueueIrKey(uint8_t keyIdx) {
 static void updateIrQueue() {
   if (irCount == 0) return;
   const unsigned long now = millis();
-  if (irHasSentOnce && (now - irLastSendMs) < IR_GUARD_GAP_MS) {
+  if (irHasSentOnce && (now - irLastSendEndMs) < irRequiredGapMs) {
     return;
   }
 
-  const uint32_t code = irQueue[irHead];
+  const IrQueueItem item = irQueue[irHead];
   irHead = (irHead + 1) % IR_QUEUE_CAP;
   irCount--;
-  transmitIrNow(code, now);
+  transmitIrNow(item.code, item.keyIdx);
 }
 
 // ============================================================================
@@ -184,8 +236,11 @@ static void sendUdpToMaster(const char* payload) {
 }
 
 static void sendHeartbeat() {
-  char pkt[32];
-  snprintf(pkt, sizeof(pkt), "HB:%u:%s", static_cast<unsigned int>(slaveId), SLAVE_FW_VERSION);
+  char pkt[40];
+  snprintf(pkt, sizeof(pkt), "HB:%u:%s:%u",
+           static_cast<unsigned int>(slaveId),
+           SLAVE_FW_VERSION,
+           static_cast<unsigned int>(activeFamily == IR_FAMILY_F7 ? 1 : 0));
   sendUdpToMaster(pkt);
   lastHbMs = millis();
 }
@@ -372,12 +427,7 @@ static void handleIncomingUdp() {
           hasLastCmdSeq = true;
           lastCmdSeq = seq;
           if (mask & myBoardBit) {
-            enqueueIrKey(keyIdx);
-            Serial.printf("[Slave #%u] CMD seq=%lu key=%u fam=%s\n",
-                          static_cast<unsigned int>(slaveId),
-                          static_cast<unsigned long>(seq),
-                          static_cast<unsigned int>(keyIdx),
-                          irFamilyToStr(activeFamily));
+            enqueueIrKey(keyIdx, seq);
           }
         }
       } else {
@@ -406,9 +456,12 @@ static void handleIncomingUdp() {
           if (parseConfigPacket(buf, cfgBoardId, cfgFamily) && cfgBoardId == slaveId) {
             if (activeFamily != cfgFamily) {
               activeFamily = cfgFamily;
-              Serial.printf("[Slave #%u] Updated IR family -> %s\n",
+              saveSlaveConfigToEeprom(slaveId, activeFamily);
+              Serial.printf("[SLAVE id=%u fam=%s] Updated & persisted IR family\n",
                             static_cast<unsigned int>(slaveId),
                             irFamilyToStr(activeFamily));
+              // Immediately acknowledge via heartbeat so Master UI confirms sync right away
+              sendHeartbeat();
             }
           }
         }
@@ -424,8 +477,9 @@ static void maintainWiFi() {
   if (connected && !wasConnected) {
     wasConnected = true;
     udp.begin(STAGELIGHT_UDP_PORT);
-    Serial.printf("[Slave #%u] Connected to %s, IP=%s (FW %s)\n",
+    Serial.printf("[SLAVE id=%u fam=%s] Connected to %s, IP=%s (FW %s)\n",
                   static_cast<unsigned int>(slaveId),
+                  irFamilyToStr(activeFamily),
                   STAGELIGHT_AP_SSID,
                   WiFi.localIP().toString().c_str(),
                   SLAVE_FW_VERSION);
@@ -444,7 +498,7 @@ static void maintainWiFi() {
   }
 }
 
-// Optional Serial helper: send "SETID 2" or "SETID 3" or "ID" at 115200 baud
+// Optional Serial helper: "SETID 2/3", "SETFAM FF/F7", "ID" at 115200 baud
 static void pollSerialHelper() {
   while (Serial.available() > 0) {
     char c = static_cast<char>(Serial.read());
@@ -454,16 +508,26 @@ static void pollSerialHelper() {
       if (strncmp(serialLine, "SETID ", 6) == 0) {
         int newId = atoi(serialLine + 6);
         if (newId == 2 || newId == 3) {
-          saveSlaveIdToEeprom(static_cast<uint8_t>(newId));
-          Serial.printf("[Slave] Saved new EEPROM ID = %d. Rebooting...\n", newId);
+          IrFamily defFam = getDefaultBoardFamily(static_cast<uint8_t>(newId));
+          saveSlaveConfigToEeprom(static_cast<uint8_t>(newId), defFam);
+          Serial.printf("[Slave] Saved EEPROM ID=%d, Family=%s. Rebooting...\n",
+                        newId, irFamilyToStr(defFam));
           delay(200);
           ESP.restart();
         } else {
           Serial.println("[Slave] Invalid ID. Use SETID 2 or SETID 3.");
         }
+      } else if (strncmp(serialLine, "SETFAM ", 7) == 0) {
+        IrFamily newFam = irFamilyFromStr(serialLine + 7);
+        activeFamily = newFam;
+        saveSlaveConfigToEeprom(slaveId, activeFamily);
+        Serial.printf("[Slave] Saved EEPROM Family=%s.\n", irFamilyToStr(activeFamily));
+        if (WiFi.status() == WL_CONNECTED) sendHeartbeat();
       } else if (strcmp(serialLine, "ID") == 0) {
-        Serial.printf("[Slave] Active EEPROM ID = %u | FW = %s\n",
-                      static_cast<unsigned int>(slaveId), SLAVE_FW_VERSION);
+        Serial.printf("[SLAVE id=%u fam=%s] FW=%s\n",
+                      static_cast<unsigned int>(slaveId),
+                      irFamilyToStr(activeFamily),
+                      SLAVE_FW_VERSION);
       }
       serialLinePos = 0;
     } else if (serialLinePos < sizeof(serialLine) - 1) {
@@ -479,14 +543,14 @@ void setup() {
   Serial.begin(115200);
   delay(100);
 
-  slaveId    = loadOrInitSlaveId();
+  loadOrInitSlaveConfig();
   myBoardBit = boardIdToBit(slaveId);
 
-  Serial.printf("\n[StageLight] Booting NodeMCU Slave #%u | FW %s | Default IR: %s\n",
+  Serial.printf("\n[StageLight] Booting NodeMCU Slave #%u | FW %s | IR Family: 0x%s\n",
                 static_cast<unsigned int>(slaveId),
                 SLAVE_FW_VERSION,
                 irFamilyToStr(activeFamily));
-  Serial.println("[StageLight] Tip: Send 'SETID 2' or 'SETID 3' via Serial to reassign EEPROM ID.");
+  Serial.println("[StageLight] Serial helpers: 'SETID 2', 'SETID 3', 'SETFAM FF', 'SETFAM F7', 'ID'.");
 
   irsend.begin();
 

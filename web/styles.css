@@ -678,13 +678,18 @@ body {
   border-block-end: 3px solid var(--accent-gold);
 }
 
-/* Place all panels in same grid cell so hidden="until-found" never leaves gap strips */
+/* Place all panels in same grid cell and fully hide inactive panels */
 .tabpanels-stack {
   display: grid;
 }
 
 .tabpanels-stack > [role="tabpanel"] {
   grid-area: 1 / 1;
+}
+
+.tabpanels-stack > [role="tabpanel"][hidden] {
+  display: none !important;
+  pointer-events: none;
 }
 
 .panel-inner {
@@ -1466,6 +1471,31 @@ body {
   font-size: 0.78rem;
   color: var(--text-muted);
   direction: ltr;
+}
+
+.family-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.14rem 0.52rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+}
+
+.family-sync-badge.is-synced {
+  border-color: rgba(34, 197, 94, 0.5);
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+}
+
+.family-sync-badge.is-mismatch {
+  border-color: rgba(245, 185, 66, 0.65);
+  background: rgba(245, 185, 66, 0.16);
+  color: #fde68a;
 }
 
 .board-controls {
