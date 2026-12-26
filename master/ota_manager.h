@@ -20,7 +20,7 @@
 #define OTA_SLAVE_BIN_PATH       "/ota/slave.bin"
 #define OTA_SLAVE_TMP_PATH       "/ota/slave.tmp"
 #define OTA_LOCAL_SLAVE_URL      "http://192.168.4.1/ota/slave.bin"
-#define OTA_STA_TIMEOUT_MS       15000UL
+#define OTA_STA_TIMEOUT_MS       20000UL
 #define OTA_MIN_FIRMWARE_BYTES   1024UL
 #define OTA_MAX_SLAVE_BYTES      1048576UL // 1 MB max for ESP8266 binary
 
@@ -201,29 +201,101 @@ public:
   // --------------------------------------------------------------------------
   // Config Persistence (Preferences NVS)
   // --------------------------------------------------------------------------
+  static void copyTrimmed(char* dst, size_t dstSize, const char* src) {
+    if (!dst || dstSize == 0) return;
+    if (!src) { dst[0] = '\0'; return; }
+    while (*src == ' ' || *src == '\t' || *src == '\r' || *src == '\n') src++;
+    size_t len = strlen(src);
+    while (len > 0 && (src[len - 1] == ' ' || src[len - 1] == '\t' || src[len - 1] == '\r' || src[len - 1] == '\n')) {
+      len--;
+    }
+    if (len >= dstSize) len = dstSize - 1;
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+  }
+
+  static bool isLegacyPlaceholderUrl(const char* url) {
+    return (!url || url[0] == '\0' || strstr(url, "<user>") != nullptr || strstr(url, "<repo>") != nullptr);
+  }
+
   bool saveConfig(const char* ssid, const char* pass, bool updatePass, bool clearPass, const char* manifestUrl) {
-    if (ssid) {
-      strncpy(_cfg.staSsid, ssid, sizeof(_cfg.staSsid) - 1);
-      _cfg.staSsid[sizeof(_cfg.staSsid) - 1] = '\0';
+    if (ssid != nullptr) {
+      copyTrimmed(_cfg.staSsid, sizeof(_cfg.staSsid), ssid);
     }
     if (clearPass) {
       _cfg.staPass[0] = '\0';
-    } else if (updatePass && pass) {
+    } else if (updatePass && pass != nullptr) {
       strncpy(_cfg.staPass, pass, sizeof(_cfg.staPass) - 1);
       _cfg.staPass[sizeof(_cfg.staPass) - 1] = '\0';
     }
-    if (manifestUrl && manifestUrl[0] != '\0') {
-      strncpy(_cfg.manifestUrl, manifestUrl, sizeof(_cfg.manifestUrl) - 1);
-      _cfg.manifestUrl[sizeof(_cfg.manifestUrl) - 1] = '\0';
+    if (manifestUrl != nullptr) {
+      char trimmedUrl[256];
+      copyTrimmed(trimmedUrl, sizeof(trimmedUrl), manifestUrl);
+      if (trimmedUrl[0] == '\0' || isLegacyPlaceholderUrl(trimmedUrl)) {
+        strncpy(_cfg.manifestUrl, OTA_DEFAULT_MANIFEST_URL, sizeof(_cfg.manifestUrl) - 1);
+        _cfg.manifestUrl[sizeof(_cfg.manifestUrl) - 1] = '\0';
+      } else {
+        strncpy(_cfg.manifestUrl, trimmedUrl, sizeof(_cfg.manifestUrl) - 1);
+        _cfg.manifestUrl[sizeof(_cfg.manifestUrl) - 1] = '\0';
+      }
     }
 
     Preferences prefs;
-    if (!prefs.begin("stagelight_ota", false)) return false;
+    if (!prefs.begin("stagelight_ota", false)) {
+      Serial.println("[OTA] ERROR: Preferences.begin('stagelight_ota', false) failed!");
+      return false;
+    }
     prefs.putString("ssid", _cfg.staSsid);
     prefs.putString("pass", _cfg.staPass);
     prefs.putString("murl", _cfg.manifestUrl);
     prefs.end();
+
+    Serial.printf("[OTA] Saved config: SSID='%s' hasPass=%d url='%s'\n",
+                  _cfg.staSsid,
+                  (_cfg.staPass[0] != '\0') ? 1 : 0,
+                  _cfg.manifestUrl);
     return true;
+  }
+
+  // Scans nearby 2.4GHz Wi-Fi networks temporarily and restores pure WIFI_AP on Ch 1.
+  int scanNearbyWifi(JsonArray& outArray, char* errOut, size_t errOutSize) {
+    if (!validateCanStart(errOut, errOutSize)) return -1;
+
+    WiFi.persistent(false);
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.setSleep(false);
+    WiFi.disconnect(false, false);
+    delay(80);
+
+    int count = WiFi.scanNetworks(false, false);
+    if (count > 0) {
+      // Limit to top 15 unique SSIDs (strongest RSSI first)
+      int added = 0;
+      for (int i = 0; i < count && added < 15; i++) {
+        String ssid = WiFi.SSID(i);
+        if (ssid.length() == 0) continue;
+
+        bool dup = false;
+        for (int j = 0; j < i; j++) {
+          if (WiFi.SSID(j) == ssid) { dup = true; break; }
+        }
+        if (dup) continue;
+
+#if ARDUINOJSON_VERSION_MAJOR >= 7
+        JsonObject item = outArray.add<JsonObject>();
+#else
+        JsonObject item = outArray.createNestedObject();
+#endif
+        item["ssid"] = ssid;
+        item["rssi"] = WiFi.RSSI(i);
+        item["open"] = (WiFi.encryptionType(i) == WIFI_AUTH_OPEN);
+        added++;
+      }
+    }
+
+    WiFi.scanDelete();
+    restorePureAp();
+    return (count < 0) ? 0 : count;
   }
 
   // --------------------------------------------------------------------------
@@ -501,10 +573,15 @@ private:
     String u = prefs.getString("murl", OTA_DEFAULT_MANIFEST_URL);
     prefs.end();
 
-    strncpy(_cfg.staSsid, s.c_str(), sizeof(_cfg.staSsid) - 1);
+    copyTrimmed(_cfg.staSsid, sizeof(_cfg.staSsid), s.c_str());
     strncpy(_cfg.staPass, p.c_str(), sizeof(_cfg.staPass) - 1);
-    if (u.length() > 0) {
-      strncpy(_cfg.manifestUrl, u.c_str(), sizeof(_cfg.manifestUrl) - 1);
+    _cfg.staPass[sizeof(_cfg.staPass) - 1] = '\0';
+
+    if (u.length() > 0 && !isLegacyPlaceholderUrl(u.c_str())) {
+      copyTrimmed(_cfg.manifestUrl, sizeof(_cfg.manifestUrl), u.c_str());
+    } else {
+      strncpy(_cfg.manifestUrl, OTA_DEFAULT_MANIFEST_URL, sizeof(_cfg.manifestUrl) - 1);
+      _cfg.manifestUrl[sizeof(_cfg.manifestUrl) - 1] = '\0';
     }
   }
 
@@ -512,26 +589,56 @@ private:
   // Temporary AP+STA Wi-Fi Switch & Pure AP Channel-1 Restoration (CRITICAL)
   // --------------------------------------------------------------------------
   bool connectTemporarySta() {
-    setMessage("جارٍ الاتصال بشبكة التحديث (حتى 15 ثانية)...");
+    setMessage("جارٍ الاتصال بشبكة التحديث (حتى 20 ثانية)...");
     _jobProgress = 12;
 
+    Serial.printf("[OTA] Connecting temporary STA -> SSID='%s' (hasPass=%d)\n",
+                  _cfg.staSsid, (_cfg.staPass[0] != '\0') ? 1 : 0);
+
+    WiFi.persistent(false);
     WiFi.mode(WIFI_AP_STA);
     WiFi.setSleep(false);
-    WiFi.begin(_cfg.staSsid, _cfg.staPass);
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect(false, false);
+    delay(120);
 
-    const unsigned long startMs = millis();
-    while (WiFi.status() != WL_CONNECTED && (millis() - startMs) < OTA_STA_TIMEOUT_MS) {
-      pumpNetwork();
-      delay(40);
+    if (_cfg.staPass[0] == '\0') {
+      WiFi.begin(_cfg.staSsid);
+    } else {
+      WiFi.begin(_cfg.staSsid, _cfg.staPass);
     }
 
-    if (WiFi.status() != WL_CONNECTED) {
+    const unsigned long startMs = millis();
+    wl_status_t lastStatus = WL_IDLE_STATUS;
+    while (WiFi.status() != WL_CONNECTED && (millis() - startMs) < OTA_STA_TIMEOUT_MS) {
+      lastStatus = WiFi.status();
+      if (lastStatus == WL_NO_SSID_AVAIL && (millis() - startMs) > 6000UL) {
+        break;
+      }
+      if (lastStatus == WL_CONNECT_FAILED && (millis() - startMs) > 6000UL) {
+        break;
+      }
+      pumpNetwork();
+      delay(50);
+    }
+
+    lastStatus = WiFi.status();
+    if (lastStatus != WL_CONNECTED) {
+      Serial.printf("[OTA] STA connect failed! WiFi.status()=%d\n", static_cast<int>(lastStatus));
       restorePureAp();
-      failJob("تعذر الاتصال بشبكة الواي فاي للإنترنت (انتهت المهلة 15 ثانية)");
+      if (lastStatus == WL_NO_SSID_AVAIL) {
+        failJob("الشبكة غير موجودة — تأكد من الاسم وأنها 2.4GHz وليست 5GHz");
+      } else if (lastStatus == WL_CONNECT_FAILED) {
+        failJob("كلمة مرور الواي فاي غير صحيحة أو رفض الراوتر الاتصال");
+      } else {
+        failJob("تعذر الاتصال بشبكة الواي فاي (تأكد من 2.4GHz والاسم وكلمة المرور)");
+      }
       return false;
     }
 
-    Serial.printf("[OTA] Temporary STA connected, IP=%s\n", WiFi.localIP().toString().c_str());
+    Serial.printf("[OTA] Temporary STA connected, IP=%s, RSSI=%d\n",
+                  WiFi.localIP().toString().c_str(),
+                  static_cast<int>(WiFi.RSSI()));
     return true;
   }
 

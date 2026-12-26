@@ -449,18 +449,45 @@ static void handlePostOtaConfig() {
     return;
   }
 
-  const char* ssid = doc["staSsid"] | nullptr;
-  const char* url  = doc["manifestUrl"] | nullptr;
+  const char* ssid = doc["staSsid"].isNull() ? nullptr : doc["staSsid"].as<const char*>();
+  const char* url  = doc["manifestUrl"].isNull() ? nullptr : doc["manifestUrl"].as<const char*>();
   const bool clearPass  = doc["clearPass"] | false;
   const bool hasNewPass = !doc["staPass"].isNull();
-  const char* pass      = hasNewPass ? (doc["staPass"] | "") : nullptr;
-  const bool updatePass = hasNewPass && (pass[0] != '\0');
+  const char* pass      = hasNewPass ? (doc["staPass"].as<const char*>()) : nullptr;
+  const bool updatePass = hasNewPass && pass != nullptr && (pass[0] != '\0');
 
   if (!otaManager.saveConfig(ssid, pass, updatePass, clearPass, url)) {
     sendErrorJson(500, "فشل حفظ إعدادات التحديث السحابي");
     return;
   }
-  sendOkJson();
+
+  const OtaConfig& saved = otaManager.getConfig();
+  SL_JSON_DOC(resp, 512);
+  resp["ok"]          = true;
+  resp["staSsid"]     = saved.staSsid;
+  resp["hasPass"]     = (saved.staPass[0] != '\0');
+  resp["manifestUrl"] = saved.manifestUrl;
+  String out;
+  serializeJson(resp, out);
+  sendJson(200, out);
+}
+
+static void handleGetOtaScan() {
+  if (otaManager.isShowRunning()) {
+    sendErrorJson(409, "أوقف العرض التلقائي أولاً قبل البحث عن الشبكات");
+    return;
+  }
+  SL_JSON_DOC(doc, 2048);
+  doc["ok"] = true;
+  JsonArray nets = SL_ADD_ARRAY(doc, "networks");
+  char err[128] = { 0 };
+  if (otaManager.scanNearbyWifi(nets, err, sizeof(err)) < 0) {
+    sendErrorJson(409, err[0] ? err : "تعذر البحث عن الشبكات");
+    return;
+  }
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
 }
 
 static void handlePostOtaCloudCheck() {
@@ -649,6 +676,7 @@ void setup() {
 
   // Dual-Mode OTA routes
   server.on("/api/ota/status",         HTTP_GET,  handleGetOtaStatus);
+  server.on("/api/ota/scan",           HTTP_GET,  handleGetOtaScan);
   server.on("/api/ota/config",         HTTP_POST, handlePostOtaConfig);
   server.on("/api/ota/cloud/check",    HTTP_POST, handlePostOtaCloudCheck);
   server.on("/api/ota/cloud/update",   HTTP_POST, handlePostOtaCloudUpdate);

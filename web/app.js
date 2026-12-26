@@ -442,7 +442,24 @@
       if (typeof payload.manifestUrl === 'string' && payload.manifestUrl.trim()) {
         this.otaConfig.manifestUrl = payload.manifestUrl.trim();
       }
-      return { ok: true };
+      return {
+        ok: true,
+        staSsid: this.otaConfig.staSsid,
+        hasPass: Boolean(this.otaConfig.staPass),
+        manifestUrl: this.otaConfig.manifestUrl
+      };
+    }
+
+    scanMockWifi() {
+      this.assertOtaAllowed();
+      return {
+        ok: true,
+        networks: [
+          { ssid: 'TheaterWiFi_2.4G', rssi: -52, open: false },
+          { ssid: 'MyPhoneHotspot',   rssi: -64, open: false },
+          { ssid: 'GuestOpenNet',     rssi: -78, open: true  }
+        ]
+      };
     }
 
     startMockCloudCheck() {
@@ -588,6 +605,7 @@
           case 'POST /api/config':           return mockBackend.saveConfig(body || {});
           case 'POST /api/identify':         return { ok: true };
           case 'GET /api/ota/status':        return mockBackend.getOtaStatus();
+          case 'GET /api/ota/scan':          return mockBackend.scanMockWifi();
           case 'POST /api/ota/config':       return mockBackend.saveOtaConfig(body || {});
           case 'POST /api/ota/cloud/check':  return mockBackend.startMockCloudCheck();
           case 'POST /api/ota/cloud/update': return mockBackend.startMockCloudUpdate(body?.target, body?.slaveMask);
@@ -664,6 +682,7 @@
     saveConfig:        (cfg) => api.request('POST', '/api/config', cfg),
     identify:          (boardId) => api.request('POST', '/api/identify', { boardId }),
     getOtaStatus:      () => api.request('GET', '/api/ota/status'),
+    scanOtaWifi:       () => api.request('GET', '/api/ota/scan'),
     saveOtaConfig:     (cfg) => api.request('POST', '/api/ota/config', cfg),
     cloudCheck:        () => api.request('POST', '/api/ota/cloud/check'),
     cloudUpdate:       (target, slaveMask) => api.request('POST', '/api/ota/cloud/update', { target, slaveMask }),
@@ -679,6 +698,7 @@
     serverState: null,
     otaStatus: null,
     otaConfigLoaded: false,
+    otaFormDirty: false,
     lastSyncPerfMs: 0,
     cues: [],
     cuesDirty: false,
@@ -776,9 +796,15 @@
     otaJobBar:           document.getElementById('ota-job-bar'),
     otaCloudConfigForm:  document.getElementById('ota-cloud-config-form'),
     otaStaSsid:          document.getElementById('ota-sta-ssid'),
+    btnOtaScanWifi:      document.getElementById('btn-ota-scan-wifi'),
+    otaScanResults:      document.getElementById('ota-scan-results'),
     otaStaPass:          document.getElementById('ota-sta-pass'),
+    btnToggleOtaPass:    document.getElementById('btn-toggle-ota-pass'),
+    otaClearPass:        document.getElementById('ota-clear-pass'),
     otaPassSavedBadge:   document.getElementById('ota-pass-saved-badge'),
     otaManifestUrl:      document.getElementById('ota-manifest-url'),
+    otaSavedSummary:     document.getElementById('ota-saved-summary'),
+    btnOtaSaveCfg:       document.getElementById('btn-ota-save-cfg'),
     btnOtaCloudCheck:    document.getElementById('btn-ota-cloud-check'),
     otaManifestBox:      document.getElementById('ota-manifest-box'),
     manifestVersion:     document.getElementById('manifest-version'),
@@ -1665,17 +1691,30 @@
       dom.otaJobBar.style.width = `${Math.min(100, Math.max(0, job.progress || 0))}%`;
     }
 
-    // Cloud config inputs (populate once so user typing isn't overwritten by poll)
-    if (status.config && (forcePopulateConfig || !appState.otaConfigLoaded)) {
+    // Cloud config inputs: NEVER overwrite while user is typing or has unsaved edits!
+    const editingCloudInputs = appState.otaFormDirty ||
+      document.activeElement === dom.otaStaSsid ||
+      document.activeElement === dom.otaStaPass ||
+      document.activeElement === dom.otaManifestUrl;
+
+    if (status.config && (forcePopulateConfig || (!appState.otaConfigLoaded && !editingCloudInputs))) {
       dom.otaStaSsid.value = status.config.staSsid || '';
       dom.otaManifestUrl.value = status.config.manifestUrl || '';
       appState.otaConfigLoaded = true;
+      appState.otaFormDirty = false;
     }
     if (status.config) {
       dom.otaPassSavedBadge.hidden = !status.config.hasPass;
       dom.otaStaPass.placeholder = status.config.hasPass
         ? 'محفوظة — اتركه فارغاً للإبقاء عليها'
         : 'أدخل كلمة المرور';
+      if (status.config.staSsid) {
+        dom.otaSavedSummary.classList.add('has-wifi');
+        dom.otaSavedSummary.textContent = `المحفوظ على الماستر: الشبكة «${status.config.staSsid}» • ${status.config.hasPass ? 'كلمة المرور محفوظة ✓' : 'بدون كلمة مرور (مفتوحة)'}`;
+      } else {
+        dom.otaSavedSummary.classList.remove('has-wifi');
+        dom.otaSavedSummary.textContent = 'لم يتم حفظ شبكة إنترنت بعد — اكتب اسم الشبكة واضغط «حفظ إعدادات السحابة».';
+      }
     }
 
     // Manifest result box
@@ -1705,6 +1744,7 @@
 
     // Disable triggers when show is running or job is active
     const blockActions = showRunning || jobActive;
+    dom.btnOtaScanWifi.disabled = blockActions;
     dom.btnOtaCloudCheck.disabled = blockActions;
     dom.btnCloudUpdateAll.disabled = blockActions;
     dom.btnCloudUpdateSlaves.disabled = blockActions;
@@ -1721,35 +1761,95 @@
     } catch (_) { /* ignore transient poll errors */ }
   }
 
+  function buildOtaConfigPayload() {
+    return {
+      staSsid: dom.otaStaSsid.value.trim(),
+      staPass: dom.otaStaPass.value,
+      clearPass: dom.otaClearPass.checked,
+      manifestUrl: dom.otaManifestUrl.value.trim()
+    };
+  }
+
   async function handleSaveOtaConfig(e) {
-    e.preventDefault();
+    if (e) e.preventDefault();
+    const payload = buildOtaConfigPayload();
+    if (!payload.staSsid) {
+      showToast('اكتب اسم شبكة الواي فاي للإنترنت أولاً', 'error');
+      dom.otaStaSsid.focus();
+      return false;
+    }
+    if (payload.manifestUrl && !/^https?:\/\//i.test(payload.manifestUrl)) {
+      showToast('رابط manifest.json يجب أن يبدأ بـ http:// أو https://', 'error');
+      dom.otaManifestUrl.focus();
+      return false;
+    }
+    dom.btnOtaSaveCfg.disabled = true;
     try {
-      await api.saveOtaConfig({
-        staSsid: dom.otaStaSsid.value.trim(),
-        staPass: dom.otaStaPass.value,
-        manifestUrl: dom.otaManifestUrl.value.trim()
-      });
+      const saved = await api.saveOtaConfig(payload);
       dom.otaStaPass.value = '';
+      dom.otaClearPass.checked = false;
+      appState.otaFormDirty = false;
+      appState.otaConfigLoaded = true;
+      if (saved && saved.staSsid !== undefined) {
+        dom.otaStaSsid.value = saved.staSsid;
+        if (saved.manifestUrl) dom.otaManifestUrl.value = saved.manifestUrl;
+      }
       await syncOtaStatusNow(true);
-      showToast('تم حفظ إعدادات التحديث السحابي', 'success');
+      showToast(`تم حفظ شبكة «${payload.staSsid}» على الماستر بنجاح`, 'success');
+      return true;
     } catch (err) {
       showToast(`فشل الحفظ: ${err.message}`, 'error');
+      return false;
+    } finally {
+      dom.btnOtaSaveCfg.disabled = false;
     }
   }
 
   async function handleCloudCheck() {
+    const savedOk = await handleSaveOtaConfig(null);
+    if (!savedOk) return;
     try {
-      await api.saveOtaConfig({
-        staSsid: dom.otaStaSsid.value.trim(),
-        staPass: dom.otaStaPass.value,
-        manifestUrl: dom.otaManifestUrl.value.trim()
-      });
-      dom.otaStaPass.value = '';
       await api.cloudCheck();
-      showToast('بدأ فحص التحديثات السحابية...', 'info');
-      await syncOtaStatusNow(true);
+      showToast('بدأ الاتصال بالشبكة وفحص التحديثات (قد ينقطع الاتصال ثواني ثم يعود)...', 'info');
+      await syncOtaStatusNow(false);
     } catch (err) {
       showToast(err.message, 'error');
+    }
+  }
+
+  async function handleScanOtaWifi() {
+    dom.btnOtaScanWifi.disabled = true;
+    dom.btnOtaScanWifi.textContent = 'جارٍ البحث...';
+    try {
+      const data = await api.scanOtaWifi();
+      const nets = data.networks || [];
+      dom.otaScanResults.hidden = false;
+      if (nets.length === 0) {
+        dom.otaScanResults.textContent = 'لم يتم العثور على شبكات 2.4GHz قريبة.';
+      } else {
+        const frag = document.createDocumentFragment();
+        nets.forEach((n) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'wifi-net-chip';
+          btn.textContent = `${n.ssid} (${n.rssi} dBm${n.open ? ' • مفتوحة' : ''})`;
+          btn.addEventListener('click', () => {
+            dom.otaStaSsid.value = n.ssid;
+            dom.otaClearPass.checked = Boolean(n.open);
+            appState.otaFormDirty = true;
+            dom.otaScanResults.hidden = true;
+            if (!n.open) dom.otaStaPass.focus();
+            showToast(`تم اختيار الشبكة: ${n.ssid}`, 'info');
+          });
+          frag.appendChild(btn);
+        });
+        dom.otaScanResults.replaceChildren(frag);
+      }
+    } catch (err) {
+      showToast(`تعذر البحث عن الشبكات: ${err.message}`, 'error');
+    } finally {
+      dom.btnOtaScanWifi.disabled = false;
+      dom.btnOtaScanWifi.textContent = 'بحث عن الشبكات';
     }
   }
 
@@ -2017,7 +2117,22 @@
     dom.settingsForm.addEventListener('submit', handleSaveSettings);
 
     // Dual-Mode OTA events
-    dom.btnOtaRefresh.addEventListener('click', () => syncOtaStatusNow(true));
+    dom.btnOtaRefresh.addEventListener('click', () => {
+      appState.otaFormDirty = false;
+      syncOtaStatusNow(true);
+    });
+    [dom.otaStaSsid, dom.otaStaPass, dom.otaManifestUrl].forEach((el) => {
+      el.addEventListener('input', () => {
+        appState.otaFormDirty = true;
+      });
+    });
+    dom.btnToggleOtaPass.addEventListener('click', () => {
+      const showing = dom.otaStaPass.type === 'text';
+      dom.otaStaPass.type = showing ? 'password' : 'text';
+      dom.btnToggleOtaPass.setAttribute('aria-pressed', String(!showing));
+      dom.btnToggleOtaPass.textContent = showing ? 'إظهار' : 'إخفاء';
+    });
+    dom.btnOtaScanWifi.addEventListener('click', handleScanOtaWifi);
     dom.otaCloudConfigForm.addEventListener('submit', handleSaveOtaConfig);
     dom.btnOtaCloudCheck.addEventListener('click', handleCloudCheck);
     dom.btnCloudUpdateAll.addEventListener('click', () => requestCloudUpdate('all'));

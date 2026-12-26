@@ -1706,6 +1706,69 @@ body {
   font-size: 0.9rem;
 }
 
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.btn-xs {
+  min-block-size: 30px;
+  padding: 0.22rem 0.6rem;
+  font-size: 0.76rem;
+}
+
+.input-with-action {
+  display: flex;
+  gap: 0.4rem;
+  align-items: stretch;
+}
+
+.input-with-action input {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.wifi-scan-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.38rem;
+  margin-block-start: 0.35rem;
+}
+
+.wifi-net-chip {
+  min-block-size: 34px;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: var(--accent-cyan-soft);
+  color: #e0f2fe;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wifi-net-chip:hover {
+  background: rgba(56, 189, 248, 0.26);
+}
+
+.ota-saved-summary {
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.ota-saved-summary.has-wifi {
+  border-color: rgba(34, 197, 94, 0.4);
+  color: #bbf7d0;
+}
+
 .ota-action-row {
   display: flex;
   flex-wrap: wrap;

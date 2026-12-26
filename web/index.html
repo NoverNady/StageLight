@@ -477,25 +477,38 @@
                 </div>
               </div>
 
-              <form id="ota-cloud-config-form" class="ota-form">
+              <form id="ota-cloud-config-form" class="ota-form" novalidate>
                 <div class="form-row-grid">
                   <div class="form-field">
-                    <label for="ota-sta-ssid" class="field-label">اسم شبكة الواي فاي للإنترنت (راوتر / نقطة اتصال)</label>
+                    <div class="field-label-row">
+                      <label for="ota-sta-ssid" class="field-label">اسم شبكة الواي فاي للإنترنت (2.4GHz فقط)</label>
+                      <button type="button" id="btn-ota-scan-wifi" class="btn btn-secondary btn-xs">بحث عن الشبكات</button>
+                    </div>
                     <input id="ota-sta-ssid" type="text" maxlength="64" placeholder="مثال: TheaterWiFi" autocomplete="off">
+                    <div id="ota-scan-results" class="wifi-scan-list" hidden></div>
                   </div>
                   <div class="form-field">
                     <label for="ota-sta-pass" class="field-label">
                       كلمة مرور الواي فاي
                       <span id="ota-pass-saved-badge" class="badge-soft" hidden>محفوظة</span>
                     </label>
-                    <input id="ota-sta-pass" type="password" maxlength="64" placeholder="أدخل كلمة المرور" autocomplete="new-password">
+                    <div class="input-with-action">
+                      <input id="ota-sta-pass" type="password" maxlength="64" placeholder="أدخل كلمة المرور" autocomplete="new-password">
+                      <button type="button" id="btn-toggle-ota-pass" class="btn btn-secondary btn-xs" aria-pressed="false">إظهار</button>
+                    </div>
+                    <label class="inline-check" for="ota-clear-pass">
+                      <input type="checkbox" id="ota-clear-pass">
+                      <span>شبكة مفتوحة (حذف كلمة المرور)</span>
+                    </label>
                   </div>
                 </div>
 
                 <div class="form-field">
                   <label for="ota-manifest-url" class="field-label">رابط ملف manifest.json (HTTP أو HTTPS)</label>
-                  <input id="ota-manifest-url" type="url" maxlength="255" dir="ltr" placeholder="https://raw.githubusercontent.com/NoverNady/StageLight/main/ota/manifest.json">
+                  <input id="ota-manifest-url" type="text" inputmode="url" maxlength="255" dir="ltr" placeholder="https://raw.githubusercontent.com/NoverNady/StageLight/main/ota/manifest.json" autocomplete="off">
                 </div>
+
+                <div id="ota-saved-summary" class="ota-saved-summary">لم يتم حفظ شبكة إنترنت بعد.</div>
 
                 <div class="ota-action-row">
                   <button type="submit" id="btn-ota-save-cfg" class="btn btn-secondary">حفظ إعدادات السحابة</button>
