@@ -1,6 +1,6 @@
 {
   "version": "1.2.0",
-  "notes": "Fix OTA Wi-Fi config save, STA connection reliability, and add 2.4GHz Wi-Fi scanner",
+  "notes": "Fix JS syntax error in bundled web_ui.h caused by regex in build_ui.py",
   "master": {
     "version": "1.2.0",
     "url": "https://github.com/NoverNady/StageLight/releases/download/v1.2.0/master.bin"
