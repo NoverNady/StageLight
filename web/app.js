@@ -1,0 +1,2016 @@
+/* ============================================================================
+ * StageLight — Shadow Theater 3-Curtain Controller Web App
+ * Features:
+ *   - 100% offline Arabic RTL interface
+ *   - Automatic Mock Mode when opened on file:// or localhost/127.0.0.1
+ *   - Real-time ESP32 REST API integration with clock interpolation
+ * ============================================================================ */
+
+(() => {
+  'use strict';
+
+  // Exact 24-key table matching shared/protocol.h (indices 0..23)
+  const KEYS = [
+    { idx: 0,  name: 'سطوع +',      sub: 'BRIGHT+', type: 'bright', hex: null,      darkText: false },
+    { idx: 1,  name: 'سطوع -',      sub: 'BRIGHT-', type: 'bright', hex: null,      darkText: false },
+    { idx: 2,  name: 'إطفاء',       sub: 'OFF',     type: 'off',    hex: '#1c2030', darkText: false },
+    { idx: 3,  name: 'تشغيل',       sub: 'ON',      type: 'on',     hex: '#22c55e', darkText: true  },
+    { idx: 4,  name: 'أحمر',        sub: 'R',       type: 'color',  hex: '#ef4444', darkText: false },
+    { idx: 5,  name: 'أخضر',        sub: 'G',       type: 'color',  hex: '#22c55e', darkText: true  },
+    { idx: 6,  name: 'أزرق',        sub: 'B',       type: 'color',  hex: '#2563eb', darkText: false },
+    { idx: 7,  name: 'أبيض',        sub: 'W',       type: 'color',  hex: '#f8fafc', darkText: true  },
+    { idx: 8,  name: 'أحمر برتقالي', sub: '',       type: 'color',  hex: '#f94f2c', darkText: false },
+    { idx: 9,  name: 'أخضر فاتح',   sub: '',        type: 'color',  hex: '#4ade80', darkText: true  },
+    { idx: 10, name: 'أزرق داكن',   sub: '',        type: 'color',  hex: '#1d4ed8', darkText: false },
+    { idx: 11, name: 'وميض',        sub: 'FLASH',   type: 'mode',   hex: '#f43f5e', darkText: false, modeClass: 'mode-flash'  },
+    { idx: 12, name: 'برتقالي',     sub: '',        type: 'color',  hex: '#f97316', darkText: true  },
+    { idx: 13, name: 'سماوي',       sub: '',        type: 'color',  hex: '#22d3ee', darkText: true  },
+    { idx: 14, name: 'بنفسجي',      sub: '',        type: 'color',  hex: '#7c3aed', darkText: false },
+    { idx: 15, name: 'ستروب',       sub: 'STROBE',  type: 'mode',   hex: '#e2e8f0', darkText: true,  modeClass: 'mode-strobe' },
+    { idx: 16, name: 'برتقالي فاتح', sub: '',       type: 'color',  hex: '#fb923c', darkText: true  },
+    { idx: 17, name: 'فيروزي',      sub: '',        type: 'color',  hex: '#14b8a6', darkText: true  },
+    { idx: 18, name: 'أرجواني',     sub: '',        type: 'color',  hex: '#a855f7', darkText: false },
+    { idx: 19, name: 'تلاشي',       sub: 'FADE',    type: 'mode',   hex: '#818cf8', darkText: false, modeClass: 'mode-fade'   },
+    { idx: 20, name: 'أصفر',        sub: '',        type: 'color',  hex: '#facc15', darkText: true  },
+    { idx: 21, name: 'أزرق مخضر',   sub: '',        type: 'color',  hex: '#0e7490', darkText: false },
+    { idx: 22, name: 'وردي',        sub: '',        type: 'color',  hex: '#ec4899', darkText: false },
+    { idx: 23, name: 'ناعم',        sub: 'SMOOTH',  type: 'mode',   hex: '#38bdf8', darkText: true,  modeClass: 'mode-smooth' }
+  ];
+
+  const SLOT_META = [
+    { idx: 0, key: 'right',  name: 'اليمين', fullName: 'الستارة اليمنى' },
+    { idx: 1, key: 'center', name: 'الوسط',  fullName: 'الستارة الوسطى' },
+    { idx: 2, key: 'left',   name: 'الشمال', fullName: 'الستارة اليسرى' }
+  ];
+
+  const BOARD_NAMES = {
+    1: 'Master #1 (ESP32)',
+    2: 'Slave #2 (NodeMCU)',
+    3: 'Slave #3 (NodeMCU)'
+  };
+
+  const MAX_CUES = 100;
+  const MOCK_STORAGE_KEY = 'stagelight_mock_v1';
+
+  const IS_MOCK_MODE = (
+    window.location.protocol === 'file:' ||
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1' ||
+    window.location.hostname === '' ||
+    new URLSearchParams(window.location.search).get('mock') === '1'
+  );
+
+  // ==========================================================================
+  // Helpers
+  // ==========================================================================
+  function formatTimeMs(ms) {
+    const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function maskToNames(mask) {
+    if ((mask & 0x07) === 0x07) return 'الكل';
+    if ((mask & 0x07) === 0) return 'لا شيء';
+    const names = [];
+    for (const slot of SLOT_META) {
+      if (mask & (1 << slot.idx)) names.push(slot.name);
+    }
+    return names.join(' + ');
+  }
+
+  function sortCuesStable(list) {
+    return list
+      .map((c, idx) => ({ ...c, _ord: idx }))
+      .sort((a, b) => (a.timeMs - b.timeMs) || (a._ord - b._ord))
+      .map(({ _ord, ...rest }) => rest);
+  }
+
+  function isColorKey(k) {
+    return KEYS[k] && KEYS[k].type === 'color';
+  }
+
+  function isModeKey(k) {
+    return KEYS[k] && KEYS[k].type === 'mode';
+  }
+
+  // ==========================================================================
+  // Mock ESP32 Backend (Active on file:// and localhost)
+  // ==========================================================================
+  class MockEsp32Backend {
+    constructor() {
+      this.playback = 'IDLE';
+      this.startWallMs = 0;
+      this.pausedElapsedMs = 0;
+      this.nextCueIdx = 0;
+      this.autoOnBeforeColor = true;
+      this.mapping = { right: 1, center: 2, left: 3 };
+      this.boards = [
+        { id: 1, online: true, family: 'FF', ip: '192.168.4.1', lastSeenMs: 0, version: '1.1.0', otaState: 'IDLE', otaDetail: '' },
+        { id: 2, online: true, family: 'FF', ip: '192.168.4.2', lastSeenMs: 320, version: '1.1.0', otaState: 'IDLE', otaDetail: '' },
+        { id: 3, online: true, family: 'F7', ip: '192.168.4.3', lastSeenMs: 510, version: '1.1.0', otaState: 'IDLE', otaDetail: '' }
+      ];
+      this.otaConfig = {
+        staSsid: 'TheaterWiFi',
+        staPass: 'demo-pass',
+        manifestUrl: 'https://raw.githubusercontent.com/<user>/<repo>/main/ota/manifest.json'
+      };
+      this.stagedSlave = { available: false, size: 0 };
+      this.otaManifest = {
+        checked: false,
+        version: '',
+        notes: '',
+        masterVersion: '',
+        masterUrl: '',
+        slaveVersion: '',
+        slaveUrl: ''
+      };
+      this.otaJob = { active: false, mode: 'IDLE', phase: 'IDLE', progress: 0, message: '', error: '' };
+      this.otaTimers = [];
+      this.curtains = [
+        { slot: 'right',  power: false, colorKey: 7, modeKey: -1, lastKey: 2 },
+        { slot: 'center', power: false, colorKey: 7, modeKey: -1, lastKey: 2 },
+        { slot: 'left',   power: false, colorKey: 7, modeKey: -1, lastKey: 2 }
+      ];
+      this.cues = this.defaultDemoCues();
+      this.loadLocal();
+    }
+
+    defaultDemoCues() {
+      return [
+        { timeMs: 0,     mask: 7, keyIdx: 3,  label: 'افتتاحية العرض — تشغيل الإضاءة' },
+        { timeMs: 2000,  mask: 2, keyIdx: 6,  label: 'مشهد الليل على الستارة الوسطى' },
+        { timeMs: 6000,  mask: 5, keyIdx: 14, label: 'ظلال بنفسجية على الجانبين' },
+        { timeMs: 12000, mask: 7, keyIdx: 12, label: 'شروق الشمس — برتقالي دافئ' },
+        { timeMs: 18000, mask: 2, keyIdx: 20, label: 'لحظة الذروة — أصفر ساطع' },
+        { timeMs: 25000, mask: 7, keyIdx: 19, label: 'انتقال تلاشي ناعم' },
+        { timeMs: 32000, mask: 7, keyIdx: 2,  label: 'إطفاء الختام (Blackout)' }
+      ];
+    }
+
+    loadLocal() {
+      try {
+        const raw = localStorage.getItem(MOCK_STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.cues)) this.cues = sortCuesStable(parsed.cues);
+        if (parsed.mapping) this.mapping = parsed.mapping;
+        if (typeof parsed.autoOnBeforeColor === 'boolean') {
+          this.autoOnBeforeColor = parsed.autoOnBeforeColor;
+        }
+        if (parsed.families) {
+          for (const b of this.boards) {
+            if (parsed.families[String(b.id)]) b.family = parsed.families[String(b.id)];
+          }
+        }
+      } catch (_) { /* ignore storage errors */ }
+    }
+
+    saveLocal() {
+      try {
+        const families = {};
+        for (const b of this.boards) families[String(b.id)] = b.family;
+        localStorage.setItem(MOCK_STORAGE_KEY, JSON.stringify({
+          cues: this.cues,
+          mapping: this.mapping,
+          families,
+          autoOnBeforeColor: this.autoOnBeforeColor
+        }));
+      } catch (_) { /* ignore storage errors */ }
+    }
+
+    getElapsedMs() {
+      if (this.playback === 'RUNNING') return Math.max(0, Date.now() - this.startWallMs);
+      if (this.playback === 'PAUSED') return this.pausedElapsedMs;
+      return 0;
+    }
+
+    tick() {
+      if (this.playback !== 'RUNNING') return;
+      const elapsed = this.getElapsedMs();
+      while (this.nextCueIdx < this.cues.length && this.cues[this.nextCueIdx].timeMs <= elapsed) {
+        const batchTime = this.cues[this.nextCueIdx].timeMs;
+        const batch = [];
+        while (this.nextCueIdx < this.cues.length && this.cues[this.nextCueIdx].timeMs === batchTime) {
+          batch.push(this.cues[this.nextCueIdx]);
+          this.nextCueIdx++;
+        }
+        // Group same keyIdx into synchronized bitmasks; run ON first
+        const grouped = new Map();
+        for (const c of batch) {
+          grouped.set(c.keyIdx, (grouped.get(c.keyIdx) || 0) | (c.mask & 0x07));
+        }
+        if (grouped.has(3)) {
+          this.applySlotCmd(grouped.get(3), 3, false);
+        }
+        for (const [k, m] of grouped.entries()) {
+          if (k !== 3) this.applySlotCmd(m, k, true);
+        }
+      }
+    }
+
+    applySlotCmd(mask, keyIdx, allowAutoOn = true) {
+      if (allowAutoOn && this.autoOnBeforeColor && (isColorKey(keyIdx) || isModeKey(keyIdx))) {
+        let offMask = 0;
+        for (let s = 0; s < 3; s++) {
+          if ((mask & (1 << s)) && !this.curtains[s].power) offMask |= (1 << s);
+        }
+        if (offMask) this.applySlotCmd(offMask, 3, false);
+      }
+      for (let s = 0; s < 3; s++) {
+        if ((mask & (1 << s)) === 0) continue;
+        const st = this.curtains[s];
+        st.lastKey = keyIdx;
+        if (keyIdx === 2) {
+          st.power = false;
+          st.modeKey = -1;
+        } else if (keyIdx === 3) {
+          st.power = true;
+        } else if (isColorKey(keyIdx)) {
+          st.power = true;
+          st.colorKey = keyIdx;
+          st.modeKey = -1;
+        } else if (isModeKey(keyIdx)) {
+          st.power = true;
+          st.modeKey = keyIdx;
+        }
+      }
+    }
+
+    findFirstCueAtOrAfter(ms) {
+      for (let i = 0; i < this.cues.length; i++) {
+        if (this.cues[i].timeMs >= ms) return i;
+      }
+      return this.cues.length;
+    }
+
+    getState() {
+      this.tick();
+      const slotBoardIds = [this.mapping.right, this.mapping.center, this.mapping.left];
+      const curtains = this.curtains.map((c, idx) => {
+        const boardId = slotBoardIds[idx];
+        const board = this.boards.find(b => b.id === boardId);
+        return {
+          ...c,
+          boardId,
+          online: board ? board.online : false
+        };
+      });
+      return {
+        playback: this.playback,
+        elapsedMs: this.getElapsedMs(),
+        nextCueIdx: this.nextCueIdx < this.cues.length ? this.nextCueIdx : -1,
+        cueCount: this.cues.length,
+        durationMs: this.cues.length ? this.cues[this.cues.length - 1].timeMs : 0,
+        autoOnBeforeColor: this.autoOnBeforeColor,
+        mapping: { ...this.mapping },
+        boards: this.boards.map(b => ({ ...b })),
+        curtains
+      };
+    }
+
+    getCues() {
+      return { maxCues: MAX_CUES, cues: this.cues.map(c => ({ ...c })) };
+    }
+
+    saveCues(list) {
+      this.cues = sortCuesStable(list.slice(0, MAX_CUES));
+      this.nextCueIdx = this.playback === 'IDLE' ? 0 : this.findFirstCueAtOrAfter(this.getElapsedMs());
+      this.saveLocal();
+      return { ok: true, savedCount: this.cues.length };
+    }
+
+    startShow(fromMs = 0) {
+      this.pausedElapsedMs = fromMs;
+      this.startWallMs = Date.now() - fromMs;
+      this.playback = 'RUNNING';
+      this.nextCueIdx = this.findFirstCueAtOrAfter(fromMs);
+      this.tick();
+      return { ok: true };
+    }
+
+    pauseShow() {
+      if (this.playback === 'RUNNING') {
+        this.pausedElapsedMs = this.getElapsedMs();
+        this.playback = 'PAUSED';
+      }
+      return { ok: true };
+    }
+
+    resumeShow() {
+      if (this.playback === 'PAUSED') {
+        this.startWallMs = Date.now() - this.pausedElapsedMs;
+        this.playback = 'RUNNING';
+        this.tick();
+      }
+      return { ok: true };
+    }
+
+    stopShow(blackout = false) {
+      this.playback = 'IDLE';
+      this.pausedElapsedMs = 0;
+      this.nextCueIdx = 0;
+      if (blackout) this.applySlotCmd(7, 2, false);
+      return { ok: true };
+    }
+
+    seekShow(timeMs, start = false) {
+      this.pausedElapsedMs = Math.max(0, timeMs);
+      this.nextCueIdx = this.findFirstCueAtOrAfter(this.pausedElapsedMs);
+      if (start || this.playback === 'RUNNING') {
+        this.startWallMs = Date.now() - this.pausedElapsedMs;
+        this.playback = 'RUNNING';
+        this.tick();
+      } else {
+        this.playback = 'PAUSED';
+      }
+      return { ok: true };
+    }
+
+    saveConfig(payload) {
+      if (payload.mapping) this.mapping = { ...payload.mapping };
+      if (payload.families) {
+        for (const b of this.boards) {
+          const f = payload.families[String(b.id)];
+          if (f === 'FF' || f === 'F7') b.family = f;
+        }
+      }
+      if (typeof payload.autoOnBeforeColor === 'boolean') {
+        this.autoOnBeforeColor = payload.autoOnBeforeColor;
+      }
+      this.saveLocal();
+      return { ok: true };
+    }
+
+    toggleMockOnline(boardId) {
+      const b = this.boards.find(x => x.id === boardId);
+      if (b) b.online = !b.online;
+    }
+
+    resetDemo() {
+      this.cues = this.defaultDemoCues();
+      this.stopShow(true);
+      this.saveLocal();
+    }
+
+    // ---- Mock Dual-Mode OTA Simulation ----
+    clearMockOtaTimers() {
+      this.otaTimers.forEach((t) => clearTimeout(t));
+      this.otaTimers = [];
+    }
+
+    scheduleMock(ms, fn) {
+      this.otaTimers.push(setTimeout(fn, ms));
+    }
+
+    compareSemVer(a, b) {
+      const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map(Number);
+      const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map(Number);
+      for (let i = 0; i < 3; i++) {
+        if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+      }
+      return 0;
+    }
+
+    assertOtaAllowed() {
+      if (this.playback === 'RUNNING') {
+        throw new Error('أوقف العرض التلقائي أولاً قبل التحديث');
+      }
+      if (this.otaJob.active) {
+        throw new Error('عملية تحديث أخرى قيد التنفيذ حالياً');
+      }
+    }
+
+    getOtaStatus() {
+      const mVer = this.boards[0].version;
+      const mf = this.otaManifest;
+      const masterUpd = mf.checked && this.compareSemVer(mf.masterVersion, mVer) > 0;
+      const slaveUpd = mf.checked && this.boards.slice(1).some((b) => this.compareSemVer(mf.slaveVersion, b.version) > 0);
+      return {
+        masterVersion: mVer,
+        showRunning: this.playback === 'RUNNING',
+        boards: this.boards.map((b) => ({
+          id: b.id,
+          online: b.online,
+          version: b.version,
+          otaState: b.otaState,
+          otaDetail: b.otaDetail
+        })),
+        config: {
+          staSsid: this.otaConfig.staSsid,
+          hasPass: Boolean(this.otaConfig.staPass),
+          manifestUrl: this.otaConfig.manifestUrl
+        },
+        stagedSlave: { ...this.stagedSlave },
+        manifest: {
+          ...mf,
+          masterUpdateAvailable: masterUpd,
+          slaveUpdateAvailable: slaveUpd
+        },
+        job: { ...this.otaJob }
+      };
+    }
+
+    saveOtaConfig(payload) {
+      if (typeof payload.staSsid === 'string') this.otaConfig.staSsid = payload.staSsid.trim();
+      if (payload.clearPass) this.otaConfig.staPass = '';
+      else if (typeof payload.staPass === 'string' && payload.staPass.length > 0) this.otaConfig.staPass = payload.staPass;
+      if (typeof payload.manifestUrl === 'string' && payload.manifestUrl.trim()) {
+        this.otaConfig.manifestUrl = payload.manifestUrl.trim();
+      }
+      return { ok: true };
+    }
+
+    startMockCloudCheck() {
+      this.assertOtaAllowed();
+      if (!this.otaConfig.staSsid) throw new Error('أدخل اسم شبكة الواي فاي للإنترنت أولاً');
+      this.clearMockOtaTimers();
+      this.otaJob = { active: true, mode: 'CLOUD_CHECK', phase: 'CHECKING', progress: 25, message: 'جارٍ الاتصال بشبكة التحديث وقراءة manifest.json...', error: '' };
+      this.scheduleMock(700, () => {
+        this.otaManifest = {
+          checked: true,
+          version: '1.2.0',
+          notes: 'تحسينات واجهة العرض وسرعة الاستجابة ودعم التحديث اللاسلكي',
+          masterVersion: '1.2.0',
+          masterUrl: 'https://github.com/example/StageLight/releases/download/v1.2.0/master.bin',
+          slaveVersion: '1.2.0',
+          slaveUrl: 'https://github.com/example/StageLight/releases/download/v1.2.0/slave.bin'
+        };
+        this.otaJob = { active: false, mode: 'CLOUD_CHECK', phase: 'DONE', progress: 100, message: 'تم فحص التحديثات والعودة لوضع AP على القناة 1', error: '' };
+      });
+      return { ok: true, started: true };
+    }
+
+    simulateSlaveOtaSequence(mask, targetVersion, onComplete) {
+      const targets = this.boards.filter((b) => b.id >= 2 && (mask & (1 << (b.id - 1))) && b.online);
+      targets.forEach((b) => { b.otaState = 'TRIGGERED'; b.otaDetail = 'بانتظار الاستجابة...'; });
+      this.scheduleMock(400, () => {
+        targets.forEach((b) => { b.otaState = 'DOWNLOADING'; b.otaDetail = '50%'; });
+      });
+      this.scheduleMock(900, () => {
+        targets.forEach((b) => { b.otaState = 'FLASHING'; b.otaDetail = 'Verifying'; });
+      });
+      this.scheduleMock(1400, () => {
+        targets.forEach((b) => { b.otaState = 'REBOOTING'; b.otaDetail = 'OK'; });
+      });
+      this.scheduleMock(2100, () => {
+        targets.forEach((b) => {
+          b.version = targetVersion;
+          b.otaState = 'DONE';
+          b.otaDetail = 'تم التحديث وإعادة الاتصال';
+        });
+        if (onComplete) onComplete();
+      });
+    }
+
+    startMockCloudUpdate(target, slaveMask = 6) {
+      this.assertOtaAllowed();
+      if (!this.otaConfig.staSsid) throw new Error('أدخل اسم شبكة الواي فاي للإنترنت أولاً');
+      this.clearMockOtaTimers();
+      const targetVer = this.otaManifest.version || '1.2.0';
+
+      if (target === 'master') {
+        this.otaJob = { active: true, mode: 'CLOUD_MASTER', phase: 'UPDATING_MASTER', progress: 35, message: 'جارٍ تحميل master.bin من السحابة...', error: '' };
+        this.boards[0].otaState = 'DOWNLOADING';
+        this.boards[0].otaDetail = 'جارٍ التحميل...';
+        this.scheduleMock(800, () => {
+          this.otaJob.progress = 80;
+          this.otaJob.message = 'جارٍ تثبيت master.bin في ذاكرة الفلاش...';
+          this.boards[0].otaState = 'FLASHING';
+          this.boards[0].otaDetail = 'جارٍ التثبيت...';
+        });
+        this.scheduleMock(1600, () => {
+          this.boards[0].version = targetVer;
+          this.boards[0].otaState = 'DONE';
+          this.boards[0].otaDetail = 'تم التحديث بنجاح (محاكاة)';
+          this.otaJob = { active: false, mode: 'CLOUD_MASTER', phase: 'DONE', progress: 100, message: 'تم تحديث الماستر بنجاح!', error: '' };
+        });
+        return { ok: true, started: true };
+      }
+
+      this.otaJob = { active: true, mode: target === 'all' ? 'CLOUD_ALL' : 'CLOUD_SLAVES', phase: 'DOWNLOADING_SLAVE', progress: 30, message: 'جارٍ تحميل slave.bin إلى ذاكرة LittleFS...', error: '' };
+      this.scheduleMock(700, () => {
+        this.stagedSlave = { available: true, size: 324608 };
+        this.otaJob.phase = 'WAITING_SLAVES';
+        this.otaJob.progress = 55;
+        this.otaJob.message = 'العودة للقناة 1 — إرسال أمر التحديث للسليفات...';
+        this.simulateSlaveOtaSequence(slaveMask, targetVer, () => {
+          if (target === 'all') {
+            this.otaJob.phase = 'UPDATING_MASTER';
+            this.otaJob.progress = 80;
+            this.otaJob.message = 'تم تحديث السليفات — جارٍ تحديث الماستر...';
+            this.boards[0].otaState = 'FLASHING';
+            this.boards[0].otaDetail = 'جارٍ التثبيت...';
+            this.scheduleMock(1200, () => {
+              this.boards[0].version = targetVer;
+              this.boards[0].otaState = 'DONE';
+              this.boards[0].otaDetail = 'تم التحديث بنجاح (محاكاة)';
+              this.otaJob = { active: false, mode: 'CLOUD_ALL', phase: 'DONE', progress: 100, message: 'اكتمل تحديث السليفات والماستر بنجاح!', error: '' };
+            });
+          } else {
+            this.otaJob = { active: false, mode: 'CLOUD_SLAVES', phase: 'DONE', progress: 100, message: 'تم تحديث جميع السليفات بنجاح!', error: '' };
+          }
+        });
+      });
+      return { ok: true, started: true };
+    }
+
+    triggerMockStagedSlaves(mask = 6) {
+      this.assertOtaAllowed();
+      if (!this.stagedSlave.available) throw new Error('لا يوجد ملف slave.bin محفوظ على الماستر');
+      this.otaJob = { active: true, mode: 'LOCAL', phase: 'UPDATING_SLAVES', progress: 60, message: 'جارٍ إرسال الملف المحفوظ للسليفات...', error: '' };
+      this.simulateSlaveOtaSequence(mask, '1.2.0-local', () => {
+        this.otaJob = { active: false, mode: 'LOCAL', phase: 'DONE', progress: 100, message: 'تم تحديث السليفات محلياً بنجاح!', error: '' };
+      });
+      return { ok: true };
+    }
+
+    mockLocalUpload(isMaster, size, mask = 6) {
+      this.assertOtaAllowed();
+      if (isMaster) {
+        this.boards[0].otaState = 'REBOOTING';
+        this.boards[0].otaDetail = 'تم التثبيت — إعادة تشغيل (محاكاة)';
+        this.scheduleMock(1000, () => {
+          this.boards[0].version = '1.2.0-local';
+          this.boards[0].otaState = 'DONE';
+          this.boards[0].otaDetail = 'تم التحديث المحلي بنجاح';
+        });
+        return { ok: true, rebooting: true };
+      }
+      this.stagedSlave = { available: true, size };
+      this.simulateSlaveOtaSequence(mask, '1.2.0-local', null);
+      return { ok: true, size };
+    }
+  }
+
+  // ==========================================================================
+  // Unified API Client (ESP32 REST or Mock Mode)
+  // ==========================================================================
+  const mockBackend = IS_MOCK_MODE ? new MockEsp32Backend() : null;
+
+  const api = {
+    async request(method, path, body) {
+      if (IS_MOCK_MODE) {
+        switch (`${method} ${path}`) {
+          case 'GET /api/state':        return mockBackend.getState();
+          case 'GET /api/cues':         return mockBackend.getCues();
+          case 'POST /api/cues':        return mockBackend.saveCues(body.cues || []);
+          case 'POST /api/cmd':         mockBackend.applySlotCmd(body.mask, body.keyIdx, true); return { ok: true };
+          case 'POST /api/show/start':  return mockBackend.startShow(body?.fromMs || 0);
+          case 'POST /api/show/pause':  return mockBackend.pauseShow();
+          case 'POST /api/show/resume': return mockBackend.resumeShow();
+          case 'POST /api/show/stop':   return mockBackend.stopShow(Boolean(body?.blackout));
+          case 'POST /api/show/seek':   return mockBackend.seekShow(body.timeMs || 0, Boolean(body.start));
+          case 'POST /api/config':           return mockBackend.saveConfig(body || {});
+          case 'POST /api/identify':         return { ok: true };
+          case 'GET /api/ota/status':        return mockBackend.getOtaStatus();
+          case 'POST /api/ota/config':       return mockBackend.saveOtaConfig(body || {});
+          case 'POST /api/ota/cloud/check':  return mockBackend.startMockCloudCheck();
+          case 'POST /api/ota/cloud/update': return mockBackend.startMockCloudUpdate(body?.target, body?.slaveMask);
+          case 'POST /api/ota/slaves/trigger': return mockBackend.triggerMockStagedSlaves(body?.mask);
+          default:                           return { ok: false, error: 'Unknown mock route' };
+        }
+      }
+
+      const opts = { method, headers: {} };
+      if (body !== undefined) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+      }
+      const res = await fetch(path, opts);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      return data;
+    },
+
+    uploadFirmware(path, file, isMaster, slaveMask, onProgress) {
+      if (IS_MOCK_MODE) {
+        return new Promise((resolve, reject) => {
+          let pct = 0;
+          const timer = setInterval(() => {
+            pct = Math.min(100, pct + 25);
+            if (onProgress) onProgress(pct);
+            if (pct >= 100) {
+              clearInterval(timer);
+              try {
+                resolve(mockBackend.mockLocalUpload(isMaster, file.size, slaveMask));
+              } catch (err) {
+                reject(err);
+              }
+            }
+          }, 180);
+        });
+      }
+
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', path, true);
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable && onProgress) {
+            onProgress(Math.round((ev.loaded / ev.total) * 100));
+          }
+        };
+        xhr.onload = () => {
+          let data = {};
+          try { data = JSON.parse(xhr.responseText || '{}'); } catch (_) {}
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(data);
+          } else {
+            reject(new Error(data.error || `HTTP ${xhr.status}`));
+          }
+        };
+        xhr.onerror = () => reject(new Error('انقطع الاتصال أثناء رفع الملف'));
+        const fd = new FormData();
+        fd.append('firmware', file, file.name);
+        xhr.send(fd);
+      });
+    },
+
+    getState:          () => api.request('GET', '/api/state'),
+    getCues:           () => api.request('GET', '/api/cues'),
+    saveCues:          (cues) => api.request('POST', '/api/cues', { cues }),
+    sendCmd:           (mask, keyIdx) => api.request('POST', '/api/cmd', { mask, keyIdx }),
+    startShow:         (fromMs = 0) => api.request('POST', '/api/show/start', { fromMs }),
+    pauseShow:         () => api.request('POST', '/api/show/pause'),
+    resumeShow:        () => api.request('POST', '/api/show/resume'),
+    stopShow:          (blackout) => api.request('POST', '/api/show/stop', { blackout }),
+    seekShow:          (timeMs, start) => api.request('POST', '/api/show/seek', { timeMs, start }),
+    saveConfig:        (cfg) => api.request('POST', '/api/config', cfg),
+    identify:          (boardId) => api.request('POST', '/api/identify', { boardId }),
+    getOtaStatus:      () => api.request('GET', '/api/ota/status'),
+    saveOtaConfig:     (cfg) => api.request('POST', '/api/ota/config', cfg),
+    cloudCheck:        () => api.request('POST', '/api/ota/cloud/check'),
+    cloudUpdate:       (target, slaveMask) => api.request('POST', '/api/ota/cloud/update', { target, slaveMask }),
+    triggerStagedSlaves: (mask) => api.request('POST', '/api/ota/slaves/trigger', { mask })
+  };
+
+  // ==========================================================================
+  // Application State
+  // ==========================================================================
+  const appState = {
+    selectedMask: 7,         // Default: all 3 curtains selected
+    connected: IS_MOCK_MODE,
+    serverState: null,
+    otaStatus: null,
+    otaConfigLoaded: false,
+    lastSyncPerfMs: 0,
+    cues: [],
+    cuesDirty: false,
+    editingIndex: -1,
+    pickerKeyIdx: 6,         // Default cue color: Blue
+    configInitialized: false,
+    confirmCallback: null,
+    pollTimer: null
+  };
+
+  // ==========================================================================
+  // DOM References
+  // ==========================================================================
+  const dom = {
+    connBadge:        document.getElementById('connection-badge'),
+    connText:         document.getElementById('connection-text'),
+    selectedSummary:  document.getElementById('selected-summary'),
+    curtainCards:     Array.from(document.querySelectorAll('.curtain-card')),
+    miniToggles:      Array.from(document.querySelectorAll('.mini-curtain-toggle')),
+    btnSelectAll:     document.getElementById('btn-select-all'),
+    btnSelectNone:    document.getElementById('btn-select-none'),
+    btnQuickOn:       document.getElementById('btn-quick-on'),
+    btnBlackout:      document.getElementById('btn-blackout'),
+
+    tablist:          document.querySelector('[role="tablist"]'),
+    tabs:             Array.from(document.querySelectorAll('[role="tab"]')),
+    panels:           Array.from(document.querySelectorAll('[role="tabpanel"]')),
+
+    liveTargetHint:   document.getElementById('live-target-hint'),
+    liveKeypad:       document.getElementById('live-keypad'),
+
+    playbackPill:     document.getElementById('playback-state-pill'),
+    showClock:        document.getElementById('show-clock'),
+    btnShowStart:     document.getElementById('btn-show-start'),
+    btnShowStartLbl:  document.getElementById('btn-show-start-label'),
+    btnShowPause:     document.getElementById('btn-show-pause'),
+    btnShowStop:      document.getElementById('btn-show-stop'),
+    progressBar:      document.getElementById('show-progress-bar'),
+    nextCueStatus:    document.getElementById('next-cue-status'),
+    chkStopBlackout:  document.getElementById('chk-stop-blackout'),
+    seekMin:          document.getElementById('seek-min'),
+    seekSec:          document.getElementById('seek-sec'),
+    btnSeekGo:        document.getElementById('btn-seek-go'),
+
+    cueFormTitle:     document.getElementById('cue-form-title'),
+    cueFormTarget:    document.getElementById('cue-form-target-badge'),
+    cueForm:          document.getElementById('cue-form'),
+    cueMin:           document.getElementById('cue-min'),
+    cueSec:           document.getElementById('cue-sec'),
+    cueLabel:         document.getElementById('cue-label'),
+    pickerSwatch:     document.getElementById('picker-selected-swatch'),
+    pickerName:       document.getElementById('picker-selected-name'),
+    cueKeyPicker:     document.getElementById('cue-key-picker'),
+    btnCueSubmit:     document.getElementById('btn-cue-submit'),
+    btnCueCancel:     document.getElementById('btn-cue-cancel'),
+
+    cueCountBadge:    document.getElementById('cue-count-badge'),
+    unsavedBadge:     document.getElementById('unsaved-badge'),
+    btnSaveCues:      document.getElementById('btn-save-cues'),
+    btnExportJson:    document.getElementById('btn-export-json'),
+    btnImportJson:    document.getElementById('btn-import-json'),
+    btnClearCues:     document.getElementById('btn-clear-cues'),
+    importFileInput:  document.getElementById('import-file-input'),
+    cueList:          document.getElementById('cue-list'),
+    cueEmpty:         document.getElementById('cue-empty'),
+
+    settingsForm:     document.getElementById('settings-form'),
+    mapRight:         document.getElementById('map-right'),
+    mapCenter:        document.getElementById('map-center'),
+    mapLeft:          document.getElementById('map-left'),
+    cfgAutoOn:        document.getElementById('cfg-auto-on'),
+    boardsConfigList: document.getElementById('boards-config-list'),
+
+    mockPanel:        document.getElementById('mock-panel'),
+    btnMockToggle2:   document.getElementById('btn-mock-toggle-2'),
+    btnMockToggle3:   document.getElementById('btn-mock-toggle-3'),
+    btnMockResetDemo: document.getElementById('btn-mock-reset-demo'),
+
+    confirmDialog:    document.getElementById('confirm-dialog'),
+    confirmTitle:     document.getElementById('confirm-title'),
+    confirmDesc:      document.getElementById('confirm-desc'),
+    confirmOk:        document.getElementById('confirm-ok'),
+    confirmCancel:    document.getElementById('confirm-cancel'),
+    toastRegion:      document.getElementById('toast-region'),
+
+    // Dual-Mode OTA DOM refs
+    otaUpdateDot:        document.getElementById('ota-update-dot'),
+    otaShowGuard:        document.getElementById('ota-show-guard'),
+    btnOtaRefresh:       document.getElementById('btn-ota-refresh'),
+    otaBoardsGrid:       document.getElementById('ota-boards-grid'),
+    otaJobBanner:        document.getElementById('ota-job-banner'),
+    otaJobMessage:       document.getElementById('ota-job-message'),
+    otaJobPct:           document.getElementById('ota-job-pct'),
+    otaJobBar:           document.getElementById('ota-job-bar'),
+    otaCloudConfigForm:  document.getElementById('ota-cloud-config-form'),
+    otaStaSsid:          document.getElementById('ota-sta-ssid'),
+    otaStaPass:          document.getElementById('ota-sta-pass'),
+    otaPassSavedBadge:   document.getElementById('ota-pass-saved-badge'),
+    otaManifestUrl:      document.getElementById('ota-manifest-url'),
+    btnOtaCloudCheck:    document.getElementById('btn-ota-cloud-check'),
+    otaManifestBox:      document.getElementById('ota-manifest-box'),
+    manifestVersion:     document.getElementById('manifest-version'),
+    manifestMasterFlag:  document.getElementById('manifest-master-flag'),
+    manifestSlaveFlag:   document.getElementById('manifest-slave-flag'),
+    manifestNotes:       document.getElementById('manifest-notes'),
+    btnCloudUpdateAll:   document.getElementById('btn-cloud-update-all'),
+    btnCloudUpdateSlaves:document.getElementById('btn-cloud-update-slaves'),
+    btnCloudUpdateMaster:document.getElementById('btn-cloud-update-master'),
+    localSlaveTarget:    document.getElementById('local-slave-target'),
+    localSlaveFile:      document.getElementById('local-slave-file'),
+    localSlaveProgWrap:  document.getElementById('local-slave-prog-wrap'),
+    localSlaveProgBar:   document.getElementById('local-slave-prog-bar'),
+    localSlaveProgText:  document.getElementById('local-slave-prog-text'),
+    btnLocalSlaveUpload: document.getElementById('btn-local-slave-upload'),
+    btnTriggerStaged:    document.getElementById('btn-trigger-staged-slaves'),
+    stagedSlaveInfo:     document.getElementById('staged-slave-info'),
+    localMasterFile:     document.getElementById('local-master-file'),
+    localMasterProgWrap: document.getElementById('local-master-prog-wrap'),
+    localMasterProgBar:  document.getElementById('local-master-prog-bar'),
+    localMasterProgText: document.getElementById('local-master-prog-text'),
+    btnLocalMasterUpload:document.getElementById('btn-local-master-upload')
+  };
+
+  // ==========================================================================
+  // Toast Notifications
+  // ==========================================================================
+  function showToast(message, variant = 'info') {
+    const el = document.createElement('div');
+    el.className = `toast-item toast-${variant}`;
+    el.textContent = message;
+    dom.toastRegion.appendChild(el);
+    setTimeout(() => {
+      el.remove();
+    }, 2800);
+  }
+
+  // ==========================================================================
+  // Accessible Tab Switching (RTL-aware keyboard + hidden="until-found")
+  // ==========================================================================
+  function activateTab(targetTab, focusTab = false) {
+    dom.tabs.forEach((tab, idx) => {
+      const selected = tab === targetTab;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+
+      const panel = dom.panels[idx];
+      if (selected) {
+        panel.removeAttribute('hidden');
+      } else {
+        panel.hidden = 'until-found';
+      }
+    });
+
+    if (focusTab) {
+      targetTab.focus();
+    }
+    targetTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  function initTabs() {
+    dom.tabs.forEach((tab) => {
+      tab.addEventListener('click', () => activateTab(tab, false));
+      tab.addEventListener('keydown', (e) => {
+        const curIdx = dom.tabs.indexOf(tab);
+        let nextIdx = curIdx;
+        // RTL: ArrowLeft advances forward, ArrowRight moves backward
+        if (e.key === 'ArrowLeft') nextIdx = (curIdx + 1) % dom.tabs.length;
+        else if (e.key === 'ArrowRight') nextIdx = (curIdx - 1 + dom.tabs.length) % dom.tabs.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = dom.tabs.length - 1;
+        else return;
+
+        e.preventDefault();
+        activateTab(dom.tabs[nextIdx], true);
+      });
+    });
+
+    // Sync tab state when browser find-in-page reveals a hidden="until-found" panel
+    dom.panels.forEach((panel, idx) => {
+      panel.addEventListener('beforematch', () => {
+        activateTab(dom.tabs[idx], false);
+      });
+    });
+  }
+
+  // ==========================================================================
+  // Selection State Sync (Stage Visual <-> Timeline Form)
+  // ==========================================================================
+  function updateSelectionUI() {
+    const mask = appState.selectedMask;
+
+    dom.curtainCards.forEach((card) => {
+      const slot = Number(card.dataset.slot);
+      const selected = Boolean(mask & (1 << slot));
+      card.setAttribute('aria-pressed', String(selected));
+    });
+
+    dom.miniToggles.forEach((btn) => {
+      const slot = Number(btn.dataset.slotToggle);
+      const selected = Boolean(mask & (1 << slot));
+      btn.setAttribute('aria-pressed', String(selected));
+    });
+
+    const summary = maskToNames(mask);
+    dom.selectedSummary.textContent = `المحدد: ${summary}`;
+    dom.cueFormTarget.textContent = `الهدف: ${summary}`;
+    dom.liveTargetHint.textContent = mask === 0
+      ? 'اختر ستارة واحدة على الأقل من المسرح أعلاه لإرسال الأوامر.'
+      : `تُطبَّق الأوامر فوراً على: ${summary}`;
+  }
+
+  function toggleSlot(slotIdx) {
+    appState.selectedMask ^= (1 << slotIdx);
+    updateSelectionUI();
+  }
+
+  // ==========================================================================
+  // Render Stage & Board Status
+  // ==========================================================================
+  function renderConnectionBadge() {
+    dom.connBadge.classList.remove('status-connecting', 'status-online', 'status-mock', 'status-offline');
+    if (IS_MOCK_MODE) {
+      dom.connBadge.classList.add('status-mock');
+      dom.connText.textContent = 'وضع المحاكاة (Mock Mode)';
+    } else if (appState.connected) {
+      dom.connBadge.classList.add('status-online');
+      dom.connText.textContent = 'متصل بالماستر (192.168.4.1)';
+    } else {
+      dom.connBadge.classList.add('status-offline');
+      dom.connText.textContent = 'انقطع الاتصال بالماستر';
+    }
+  }
+
+  function renderStage(state) {
+    if (!state || !Array.isArray(state.curtains)) return;
+
+    state.curtains.forEach((curtain, idx) => {
+      const card = dom.curtainCards[idx];
+      if (!card) return;
+
+      // Online indicator & board tag
+      const onlineEl = card.querySelector('.curtain-online');
+      const onlineLbl = card.querySelector('.online-label');
+      const boardTag = card.querySelector('.curtain-board-tag');
+      const stateBadge = card.querySelector('.curtain-state-badge');
+
+      onlineEl.dataset.online = String(Boolean(curtain.online));
+      onlineLbl.textContent = curtain.online ? 'متصل' : 'غير متصل';
+      boardTag.textContent = `#${curtain.boardId}`;
+
+      // Clear previous mode animation classes
+      card.classList.remove('is-on', 'mode-flash', 'mode-strobe', 'mode-fade', 'mode-smooth');
+
+      if (!curtain.power) {
+        card.style.setProperty('--curtain-color', '#1a1f30');
+        stateBadge.textContent = 'مطفأ';
+      } else {
+        card.classList.add('is-on');
+        if (curtain.modeKey >= 0 && KEYS[curtain.modeKey]) {
+          const mk = KEYS[curtain.modeKey];
+          card.style.setProperty('--curtain-color', mk.hex || '#38bdf8');
+          if (mk.modeClass) card.classList.add(mk.modeClass);
+          stateBadge.textContent = mk.name;
+        } else {
+          const ck = KEYS[curtain.colorKey] || KEYS[7];
+          card.style.setProperty('--curtain-color', ck.hex || '#f8fafc');
+          stateBadge.textContent = ck.name;
+        }
+      }
+    });
+  }
+
+  // ==========================================================================
+  // Build 24-Key Live Keypad & Cue Picker
+  // ==========================================================================
+  function buildLiveKeypad() {
+    const frag = document.createDocumentFragment();
+    KEYS.forEach((k) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ir-key-btn';
+      btn.dataset.keyIdx = String(k.idx);
+
+      if (k.type === 'color') {
+        btn.style.background = k.hex;
+        btn.style.color = k.darkText ? '#0f172a' : '#ffffff';
+      } else if (k.type === 'mode') {
+        btn.classList.add('ir-key-mode');
+      } else if (k.type === 'off') {
+        btn.classList.add('ir-key-power-off');
+      } else if (k.type === 'on') {
+        btn.classList.add('ir-key-power-on');
+      } else {
+        btn.classList.add('ir-key-bright');
+      }
+
+      const mainSpan = document.createElement('span');
+      mainSpan.textContent = k.name;
+      btn.appendChild(mainSpan);
+
+      if (k.sub) {
+        const subSpan = document.createElement('span');
+        subSpan.className = 'ir-key-sub';
+        subSpan.textContent = k.sub;
+        btn.appendChild(subSpan);
+      }
+
+      btn.addEventListener('click', () => handleLiveKeyPress(k.idx));
+      frag.appendChild(btn);
+    });
+    dom.liveKeypad.replaceChildren(frag);
+  }
+
+  function buildCueKeyPicker() {
+    const frag = document.createDocumentFragment();
+    KEYS.forEach((k) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'radio';
+      btn.className = 'picker-key';
+      btn.dataset.pickKey = String(k.idx);
+      btn.setAttribute('aria-checked', String(k.idx === appState.pickerKeyIdx));
+
+      const dot = document.createElement('span');
+      dot.className = 'swatch-dot';
+      dot.style.background = k.hex || '#64748b';
+      btn.appendChild(dot);
+
+      const lbl = document.createElement('span');
+      lbl.textContent = k.name;
+      btn.appendChild(lbl);
+
+      btn.addEventListener('click', () => setPickerKey(k.idx));
+      frag.appendChild(btn);
+    });
+    dom.cueKeyPicker.replaceChildren(frag);
+    setPickerKey(appState.pickerKeyIdx);
+  }
+
+  function setPickerKey(keyIdx) {
+    appState.pickerKeyIdx = keyIdx;
+    const k = KEYS[keyIdx] || KEYS[6];
+    dom.pickerSwatch.style.background = k.hex || '#64748b';
+    dom.pickerName.textContent = k.sub ? `${k.name} (${k.sub})` : k.name;
+
+    dom.cueKeyPicker.querySelectorAll('.picker-key').forEach((btn) => {
+      btn.setAttribute('aria-checked', String(Number(btn.dataset.pickKey) === keyIdx));
+    });
+  }
+
+  async function handleLiveKeyPress(keyIdx) {
+    if (appState.selectedMask === 0) {
+      showToast('اختر ستارة واحدة على الأقل أولاً', 'error');
+      return;
+    }
+    try {
+      await api.sendCmd(appState.selectedMask, keyIdx);
+      await syncStateNow();
+    } catch (err) {
+      showToast(`فشل إرسال الأمر: ${err.message}`, 'error');
+    }
+  }
+
+  // ==========================================================================
+  // Playback Clock & Timeline Rendering
+  // ==========================================================================
+  function getInterpolatedElapsedMs() {
+    const st = appState.serverState;
+    if (!st) return 0;
+    if (st.playback === 'RUNNING') {
+      const delta = performance.now() - appState.lastSyncPerfMs;
+      return st.elapsedMs + Math.max(0, delta);
+    }
+    return st.elapsedMs || 0;
+  }
+
+  function renderPlaybackFrame() {
+    const st = appState.serverState;
+    if (!st) return;
+
+    const elapsed = getInterpolatedElapsedMs();
+    dom.showClock.textContent = formatTimeMs(elapsed);
+
+    // Status pill & buttons
+    dom.playbackPill.classList.remove('state-idle', 'state-running', 'state-paused');
+    if (st.playback === 'RUNNING') {
+      dom.playbackPill.classList.add('state-running');
+      dom.playbackPill.textContent = 'قيد التشغيل';
+      dom.btnShowStart.disabled = true;
+      dom.btnShowStartLbl.textContent = 'تشغيل';
+      dom.btnShowPause.disabled = false;
+      dom.btnShowStop.disabled = false;
+    } else if (st.playback === 'PAUSED') {
+      dom.playbackPill.classList.add('state-paused');
+      dom.playbackPill.textContent = 'متوقف مؤقتاً';
+      dom.btnShowStart.disabled = false;
+      dom.btnShowStartLbl.textContent = 'استئناف';
+      dom.btnShowPause.disabled = true;
+      dom.btnShowStop.disabled = false;
+    } else {
+      dom.playbackPill.classList.add('state-idle');
+      dom.playbackPill.textContent = 'جاهز';
+      dom.btnShowStart.disabled = false;
+      dom.btnShowStartLbl.textContent = 'تشغيل';
+      dom.btnShowPause.disabled = true;
+      dom.btnShowStop.disabled = true;
+    }
+
+    // Progress bar
+    const duration = st.durationMs || (appState.cues.length ? appState.cues[appState.cues.length - 1].timeMs : 0);
+    const pct = duration > 0 ? Math.min(100, (elapsed / duration) * 100) : 0;
+    dom.progressBar.style.width = `${pct.toFixed(1)}%`;
+
+    // Next cue countdown
+    const nextIdx = st.nextCueIdx;
+    if (nextIdx >= 0 && appState.cues[nextIdx]) {
+      const nc = appState.cues[nextIdx];
+      const keyInfo = KEYS[nc.keyIdx] || KEYS[7];
+      const remMs = Math.max(0, nc.timeMs - elapsed);
+      const remStr = formatTimeMs(remMs + 900);
+      if (st.playback === 'RUNNING') {
+        dom.nextCueStatus.textContent = `الأمر القادم بعد ${remStr}: ${keyInfo.name} (${maskToNames(nc.mask)})`;
+      } else {
+        dom.nextCueStatus.textContent = `الأمر التالي عند ${formatTimeMs(nc.timeMs)}: ${keyInfo.name} (${maskToNames(nc.mask)})`;
+      }
+    } else if (appState.cues.length > 0 && st.playback === 'RUNNING') {
+      dom.nextCueStatus.textContent = 'اكتملت جميع الأوامر المجدولة للعرض';
+    } else {
+      dom.nextCueStatus.textContent = appState.cues.length
+        ? `جاهز للتشغيل (${appState.cues.length} أمر مجدول)`
+        : 'أضف أوامر مجدولة للبدء';
+    }
+  }
+
+  function renderCueList() {
+    dom.cueCountBadge.textContent = `${appState.cues.length} / ${MAX_CUES}`;
+    dom.unsavedBadge.hidden = !appState.cuesDirty;
+    dom.cueEmpty.hidden = appState.cues.length > 0;
+
+    const st = appState.serverState;
+    const isActiveShow = st && (st.playback === 'RUNNING' || st.playback === 'PAUSED');
+    const nextIdx = st ? st.nextCueIdx : -1;
+
+    const frag = document.createDocumentFragment();
+    appState.cues.forEach((cue, idx) => {
+      const k = KEYS[cue.keyIdx] || KEYS[7];
+      const li = document.createElement('li');
+      li.className = 'cue-item';
+      if (isActiveShow) {
+        if (idx === nextIdx) li.classList.add('is-next');
+        else if (nextIdx === -1 || idx < nextIdx) li.classList.add('is-passed');
+      }
+
+      // Timestamp badge
+      const timeBadge = document.createElement('span');
+      timeBadge.className = 'cue-time-badge';
+      timeBadge.textContent = formatTimeMs(cue.timeMs);
+      li.appendChild(timeBadge);
+
+      // Mini 3-curtain icon (Right, Center, Left)
+      const miniStage = document.createElement('span');
+      miniStage.className = 'mini-stage-icon';
+      miniStage.setAttribute('aria-label', `الستائر: ${maskToNames(cue.mask)}`);
+      [0, 1, 2].forEach((slotIdx) => {
+        const bar = document.createElement('span');
+        bar.className = slotIdx === 1 ? 'mini-screen mini-center' : 'mini-screen';
+        if (cue.mask & (1 << slotIdx)) {
+          bar.classList.add('active');
+          const cHex = k.hex || '#f5b942';
+          bar.style.background = cHex;
+          bar.style.color = cHex;
+        }
+        miniStage.appendChild(bar);
+      });
+      li.appendChild(miniStage);
+
+      // Action & note details
+      const details = document.createElement('div');
+      details.className = 'cue-details';
+
+      const actionLine = document.createElement('div');
+      actionLine.className = 'cue-action-line';
+
+      const swatch = document.createElement('span');
+      swatch.className = 'swatch-dot';
+      swatch.style.background = k.hex || '#64748b';
+      actionLine.appendChild(swatch);
+
+      const actionText = document.createElement('span');
+      actionText.textContent = `${k.name} • ${maskToNames(cue.mask)}`;
+      actionLine.appendChild(actionText);
+      details.appendChild(actionLine);
+
+      if (cue.label) {
+        const note = document.createElement('div');
+        note.className = 'cue-note';
+        note.textContent = cue.label;
+        details.appendChild(note);
+      }
+      li.appendChild(details);
+
+      // Row Quick Actions
+      const actions = document.createElement('div');
+      actions.className = 'cue-row-actions';
+
+      const btnTest = document.createElement('button');
+      btnTest.type = 'button';
+      btnTest.className = 'icon-btn';
+      btnTest.textContent = 'جرّب الآن';
+      btnTest.setAttribute('aria-label', `جرّب الأمر عند ${formatTimeMs(cue.timeMs)}`);
+      btnTest.addEventListener('click', () => testCue(cue));
+
+      const btnSeek = document.createElement('button');
+      btnSeek.type = 'button';
+      btnSeek.className = 'icon-btn';
+      btnSeek.textContent = 'ابدأ من هنا';
+      btnSeek.setAttribute('aria-label', `ابدأ العرض من ${formatTimeMs(cue.timeMs)}`);
+      btnSeek.addEventListener('click', () => seekToCue(cue.timeMs));
+
+      const btnEdit = document.createElement('button');
+      btnEdit.type = 'button';
+      btnEdit.className = 'icon-btn';
+      btnEdit.textContent = 'تعديل';
+      btnEdit.setAttribute('aria-label', `تعديل الأمر عند ${formatTimeMs(cue.timeMs)}`);
+      btnEdit.addEventListener('click', () => beginEditCue(idx));
+
+      const btnDel = document.createElement('button');
+      btnDel.type = 'button';
+      btnDel.className = 'icon-btn icon-btn-del';
+      btnDel.textContent = 'حذف';
+      btnDel.setAttribute('aria-label', `حذف الأمر عند ${formatTimeMs(cue.timeMs)}`);
+      btnDel.addEventListener('click', () => deleteCue(idx));
+
+      actions.append(btnTest, btnSeek, btnEdit, btnDel);
+      li.appendChild(actions);
+
+      frag.appendChild(li);
+    });
+
+    dom.cueList.replaceChildren(frag);
+  }
+
+  // ==========================================================================
+  // Cue CRUD, Save, JSON Export & Import
+  // ==========================================================================
+  function beginEditCue(idx) {
+    const cue = appState.cues[idx];
+    if (!cue) return;
+    appState.editingIndex = idx;
+    const totalSec = Math.floor(cue.timeMs / 1000);
+    dom.cueMin.value = String(Math.floor(totalSec / 60));
+    dom.cueSec.value = String(totalSec % 60);
+    dom.cueLabel.value = cue.label || '';
+    appState.selectedMask = cue.mask;
+    updateSelectionUI();
+    setPickerKey(cue.keyIdx);
+
+    dom.cueFormTitle.textContent = `تعديل الأمر (${formatTimeMs(cue.timeMs)})`;
+    dom.btnCueSubmit.querySelector('span').textContent = 'حفظ التعديل';
+    dom.btnCueCancel.hidden = false;
+    dom.cueForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function resetCueForm() {
+    appState.editingIndex = -1;
+    dom.cueFormTitle.textContent = 'إضافة أمر مجدول';
+    dom.btnCueSubmit.querySelector('span').textContent = 'إضافة إلى الجدول';
+    dom.btnCueCancel.hidden = true;
+    dom.cueLabel.value = '';
+  }
+
+  function handleCueFormSubmit(e) {
+    e.preventDefault();
+    if (appState.selectedMask === 0) {
+      showToast('اختر ستارة واحدة على الأقل للأمر', 'error');
+      return;
+    }
+
+    const mins = Math.max(0, Math.min(99, parseInt(dom.cueMin.value, 10) || 0));
+    const secs = Math.max(0, Math.min(59, parseInt(dom.cueSec.value, 10) || 0));
+    const timeMs = (mins * 60 + secs) * 1000;
+    const label = dom.cueLabel.value.trim().slice(0, 32);
+
+    const newCue = {
+      timeMs,
+      mask: appState.selectedMask & 0x07,
+      keyIdx: appState.pickerKeyIdx,
+      label
+    };
+
+    if (appState.editingIndex >= 0) {
+      appState.cues[appState.editingIndex] = newCue;
+      showToast('تم تحديث الأمر في الجدول', 'success');
+    } else {
+      if (appState.cues.length >= MAX_CUES) {
+        showToast(`وصلت للحد الأقصى (${MAX_CUES} أمر)`, 'error');
+        return;
+      }
+      appState.cues.push(newCue);
+      showToast('تمت إضافة الأمر — اضغط «حفظ على الجهاز» لتثبيته', 'success');
+    }
+
+    appState.cues = sortCuesStable(appState.cues);
+    appState.cuesDirty = true;
+    resetCueForm();
+    // Auto-increment form seconds by +5s for fast sequential cue entry
+    const nextTotalSec = Math.min(99 * 60 + 59, mins * 60 + secs + 5);
+    dom.cueMin.value = String(Math.floor(nextTotalSec / 60));
+    dom.cueSec.value = String(nextTotalSec % 60);
+    renderCueList();
+  }
+
+  function deleteCue(idx) {
+    appState.cues.splice(idx, 1);
+    if (appState.editingIndex === idx) resetCueForm();
+    else if (appState.editingIndex > idx) appState.editingIndex--;
+    appState.cuesDirty = true;
+    renderCueList();
+    showToast('تم حذف الأمر', 'info');
+  }
+
+  async function testCue(cue) {
+    try {
+      await api.sendCmd(cue.mask, cue.keyIdx);
+      await syncStateNow();
+      const k = KEYS[cue.keyIdx] || KEYS[7];
+      showToast(`تجربة: ${k.name} (${maskToNames(cue.mask)})`, 'info');
+    } catch (err) {
+      showToast(`فشل التجربة: ${err.message}`, 'error');
+    }
+  }
+
+  async function seekToCue(timeMs) {
+    try {
+      if (appState.cuesDirty) {
+        await saveCuesToDevice(true);
+      }
+      await api.seekShow(timeMs, true);
+      await syncStateNow();
+      showToast(`بدء العرض من ${formatTimeMs(timeMs)}`, 'success');
+    } catch (err) {
+      showToast(`فشل الانتقال للوقت: ${err.message}`, 'error');
+    }
+  }
+
+  async function saveCuesToDevice(silent = false) {
+    try {
+      const res = await api.saveCues(appState.cues);
+      appState.cuesDirty = false;
+      renderCueList();
+      await syncStateNow();
+      if (!silent) {
+        showToast(`تم حفظ ${res.savedCount ?? appState.cues.length} أمر على ذاكرة الجهاز`, 'success');
+      }
+    } catch (err) {
+      showToast(`فشل الحفظ: ${err.message}`, 'error');
+    }
+  }
+
+  function exportCuesJson() {
+    const payload = {
+      app: 'StageLight',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      cues: appState.cues
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    a.href = url;
+    a.download = `stagelight-show-${stamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('تم تصدير ملف العرض JSON', 'success');
+  }
+
+  function importCuesJson(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        const rawList = Array.isArray(parsed) ? parsed : parsed.cues;
+        if (!Array.isArray(rawList)) {
+          throw new Error('صيغة الملف غير صحيحة');
+        }
+        const cleaned = rawList
+          .slice(0, MAX_CUES)
+          .map((item) => ({
+            timeMs: Math.max(0, Number(item.timeMs) || 0),
+            mask: (Number(item.mask) || 7) & 0x07,
+            keyIdx: Math.max(0, Math.min(23, Number(item.keyIdx) || 0)),
+            label: String(item.label || '').trim().slice(0, 32)
+          }))
+          .filter((item) => item.mask !== 0);
+
+        appState.cues = sortCuesStable(cleaned);
+        appState.cuesDirty = true;
+        resetCueForm();
+        renderCueList();
+        showToast(`تم استيراد ${appState.cues.length} أمر — اضغط «حفظ على الجهاز» لتثبيتها`, 'success');
+      } catch (err) {
+        showToast(`خطأ في استيراد الملف: ${err.message}`, 'error');
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  // ==========================================================================
+  // Settings Panel (Mapping, IR Family, Identify)
+  // ==========================================================================
+  function renderSettings(state, forcePopulate = false) {
+    if (!state) return;
+
+    if (forcePopulate || !appState.configInitialized) {
+      dom.mapRight.value = String(state.mapping.right);
+      dom.mapCenter.value = String(state.mapping.center);
+      dom.mapLeft.value = String(state.mapping.left);
+      dom.cfgAutoOn.checked = Boolean(state.autoOnBeforeColor);
+      appState.configInitialized = true;
+      buildBoardConfigCards(state.boards);
+    } else {
+      // Live-update only online status & IP without clobbering unsaved radio edits
+      state.boards.forEach((b) => {
+        const card = dom.boardsConfigList.querySelector(`[data-board-id="${b.id}"]`);
+        if (!card) return;
+        const badge = card.querySelector('.curtain-online');
+        const lbl = card.querySelector('.online-label');
+        const ipEl = card.querySelector('.board-ip');
+        badge.dataset.online = String(Boolean(b.online));
+        lbl.textContent = b.online ? 'متصل' : 'غير متصل';
+        ipEl.textContent = b.ip || 'بانتظار الاتصال...';
+      });
+    }
+  }
+
+  function buildBoardConfigCards(boards) {
+    const frag = document.createDocumentFragment();
+    boards.forEach((b) => {
+      const card = document.createElement('div');
+      card.className = 'board-card';
+      card.dataset.boardId = String(b.id);
+
+      const info = document.createElement('div');
+      info.className = 'board-info';
+
+      const titleRow = document.createElement('div');
+      titleRow.className = 'board-title-row';
+
+      const strong = document.createElement('strong');
+      strong.textContent = BOARD_NAMES[b.id] || `Board #${b.id}`;
+      titleRow.appendChild(strong);
+
+      const online = document.createElement('span');
+      online.className = 'curtain-online';
+      online.dataset.online = String(Boolean(b.online));
+      online.innerHTML = `<span class="online-dot" aria-hidden="true"></span><span class="online-label">${b.online ? 'متصل' : 'غير متصل'}</span>`;
+      titleRow.appendChild(online);
+
+      const ip = document.createElement('span');
+      ip.className = 'board-ip';
+      ip.textContent = b.ip || 'بانتظار الاتصال...';
+
+      info.append(titleRow, ip);
+
+      const controls = document.createElement('div');
+      controls.className = 'board-controls';
+
+      // Family segmented radio control
+      const seg = document.createElement('div');
+      seg.className = 'family-seg';
+      seg.setAttribute('role', 'radiogroup');
+      seg.setAttribute('aria-label', `عائلة الريموت للوحة ${b.id}`);
+
+      ['FF', 'F7'].forEach((fam) => {
+        const lbl = document.createElement('label');
+        const inp = document.createElement('input');
+        inp.type = 'radio';
+        inp.name = `fam-${b.id}`;
+        inp.value = fam;
+        inp.checked = b.family === fam;
+        lbl.append(inp, document.createTextNode(`0x${fam}`));
+        seg.appendChild(lbl);
+      });
+
+      const idBtn = document.createElement('button');
+      idBtn.type = 'button';
+      idBtn.className = 'btn btn-secondary btn-sm';
+      idBtn.textContent = 'اختبار وميض';
+      idBtn.setAttribute('aria-label', `اختبار وميض ${BOARD_NAMES[b.id]}`);
+      idBtn.addEventListener('click', () => triggerIdentifyBoard(b.id));
+
+      controls.append(seg, idBtn);
+      card.append(info, controls);
+      frag.appendChild(card);
+    });
+    dom.boardsConfigList.replaceChildren(frag);
+  }
+
+  // Keep stage mapping selectors a valid permutation by auto-swapping on collision
+  function initMappingAutoSwap() {
+    const selects = [dom.mapRight, dom.mapCenter, dom.mapLeft];
+    selects.forEach((sel) => {
+      sel.addEventListener('focus', () => {
+        sel.dataset.prev = sel.value;
+      });
+      sel.addEventListener('change', () => {
+        const chosen = sel.value;
+        const prev = sel.dataset.prev;
+        for (const other of selects) {
+          if (other !== sel && other.value === chosen) {
+            other.value = prev;
+            other.dataset.prev = prev;
+          }
+        }
+        sel.dataset.prev = chosen;
+      });
+    });
+  }
+
+  async function handleSaveSettings(e) {
+    e.preventDefault();
+    const mapping = {
+      right: Number(dom.mapRight.value),
+      center: Number(dom.mapCenter.value),
+      left: Number(dom.mapLeft.value)
+    };
+    const families = {};
+    [1, 2, 3].forEach((id) => {
+      const checked = dom.settingsForm.querySelector(`input[name="fam-${id}"]:checked`);
+      families[String(id)] = checked ? checked.value : 'FF';
+    });
+
+    try {
+      await api.saveConfig({
+        mapping,
+        families,
+        autoOnBeforeColor: dom.cfgAutoOn.checked
+      });
+      await syncStateNow(true);
+      showToast('تم حفظ الإعدادات وتحديث اللوحات بنجاح', 'success');
+    } catch (err) {
+      showToast(`فشل حفظ الإعدادات: ${err.message}`, 'error');
+    }
+  }
+
+  async function triggerIdentifyBoard(boardId) {
+    try {
+      await api.identify(boardId);
+      showToast(`إرسال وميض اختبار إلى ${BOARD_NAMES[boardId]}`, 'info');
+      // Visual pulse feedback on the mapped curtain in UI
+      if (appState.serverState) {
+        const slotIdx = appState.serverState.curtains.findIndex((c) => c.boardId === boardId);
+        if (slotIdx >= 0 && dom.curtainCards[slotIdx]) {
+          const card = dom.curtainCards[slotIdx];
+          card.classList.remove('is-identifying');
+          void card.offsetWidth;
+          card.classList.add('is-identifying');
+          setTimeout(() => card.classList.remove('is-identifying'), 1500);
+        }
+      }
+    } catch (err) {
+      showToast(`فشل الاختبار: ${err.message}`, 'error');
+    }
+  }
+
+  // ==========================================================================
+  // Dual-Mode OTA UI Rendering & Handlers
+  // ==========================================================================
+  const OTA_STATE_LABELS = {
+    IDLE:        { text: 'جاهز',          cls: '' },
+    TRIGGERED:   { text: 'بانتظار الاستجابة', cls: 'ota-state-active' },
+    DOWNLOADING: { text: 'جارٍ التحميل',  cls: 'ota-state-active' },
+    FLASHING:    { text: 'جارٍ التثبيت',  cls: 'ota-state-active' },
+    REBOOTING:   { text: 'إعادة التشغيل', cls: 'ota-state-active' },
+    DONE:        { text: 'تم التحديث',    cls: 'ota-state-done' },
+    ERROR:       { text: 'خطأ',           cls: 'ota-state-error' }
+  };
+
+  function openConfirmDialog(title, desc, okLabel, onConfirm) {
+    dom.confirmTitle.textContent = title;
+    dom.confirmDesc.textContent = desc;
+    dom.confirmOk.textContent = okLabel;
+    appState.confirmCallback = onConfirm;
+    dom.confirmDialog.showModal();
+  }
+
+  async function validateFirmwareFile(file) {
+    if (!file) throw new Error('اختر ملف firmware بامتداد .bin أولاً');
+    if (file.size < 1024) throw new Error('حجم الملف صغير جداً (أقل من 1KB)');
+    const headerBuf = await file.slice(0, 1).arrayBuffer();
+    const firstByte = new Uint8Array(headerBuf)[0];
+    if (firstByte !== 0xE9) {
+      throw new Error(`ملف غير صالح: البايت الأول هو 0x${firstByte.toString(16).toUpperCase()} بدلاً من 0xE9`);
+    }
+  }
+
+  function renderOtaStatus(status, forcePopulateConfig = false) {
+    if (!status) return;
+    appState.otaStatus = status;
+
+    const showRunning = Boolean(status.showRunning) || (appState.serverState && appState.serverState.playback === 'RUNNING');
+    const jobActive = Boolean(status.job && status.job.active);
+    dom.otaShowGuard.hidden = !showRunning;
+
+    // Board version & live OTA status tiles
+    const frag = document.createDocumentFragment();
+    (status.boards || []).forEach((b) => {
+      const tile = document.createElement('div');
+      tile.className = 'ota-board-tile';
+
+      const top = document.createElement('div');
+      top.className = 'ota-board-top';
+      const title = document.createElement('strong');
+      title.textContent = BOARD_NAMES[b.id] || `Board #${b.id}`;
+      const online = document.createElement('span');
+      online.className = 'curtain-online';
+      online.dataset.online = String(Boolean(b.online));
+      online.innerHTML = `<span class="online-dot" aria-hidden="true"></span><span class="online-label">${b.online ? 'متصل' : 'غير متصل'}</span>`;
+      top.append(title, online);
+
+      const meta = document.createElement('div');
+      meta.className = 'ota-board-meta';
+      const ver = document.createElement('span');
+      ver.className = 'badge-version';
+      ver.textContent = `v${b.version || '?'}`;
+
+      const stInfo = OTA_STATE_LABELS[b.otaState] || { text: b.otaState || 'جاهز', cls: '' };
+      const pill = document.createElement('span');
+      pill.className = `ota-state-pill ${stInfo.cls}`.trim();
+      pill.textContent = stInfo.text;
+      meta.append(ver, pill);
+
+      const detail = document.createElement('div');
+      detail.className = 'ota-detail-text';
+      detail.textContent = b.otaDetail || (b.online ? 'مستعد لاستقبال التحديثات' : 'غير متصل حالياً');
+
+      tile.append(top, meta, detail);
+      frag.appendChild(tile);
+    });
+    dom.otaBoardsGrid.replaceChildren(frag);
+
+    // Live Job Banner
+    const job = status.job || {};
+    const showBanner = job.active || Boolean(job.message) || Boolean(job.error);
+    dom.otaJobBanner.hidden = !showBanner;
+    dom.otaJobBanner.classList.toggle('is-error', job.phase === 'ERROR');
+    dom.otaJobBanner.classList.toggle('is-done', job.phase === 'DONE');
+    if (showBanner) {
+      dom.otaJobMessage.textContent = job.error || job.message || '';
+      dom.otaJobPct.textContent = `${job.progress || 0}%`;
+      dom.otaJobBar.style.width = `${Math.min(100, Math.max(0, job.progress || 0))}%`;
+    }
+
+    // Cloud config inputs (populate once so user typing isn't overwritten by poll)
+    if (status.config && (forcePopulateConfig || !appState.otaConfigLoaded)) {
+      dom.otaStaSsid.value = status.config.staSsid || '';
+      dom.otaManifestUrl.value = status.config.manifestUrl || '';
+      appState.otaConfigLoaded = true;
+    }
+    if (status.config) {
+      dom.otaPassSavedBadge.hidden = !status.config.hasPass;
+      dom.otaStaPass.placeholder = status.config.hasPass
+        ? 'محفوظة — اتركه فارغاً للإبقاء عليها'
+        : 'أدخل كلمة المرور';
+    }
+
+    // Manifest result box
+    const mf = status.manifest || {};
+    dom.otaManifestBox.hidden = !mf.checked;
+    const anyUpdate = Boolean(mf.masterUpdateAvailable || mf.slaveUpdateAvailable);
+    dom.otaUpdateDot.hidden = !anyUpdate;
+    if (mf.checked) {
+      dom.manifestVersion.textContent = `v${mf.version || '?'}`;
+      dom.manifestMasterFlag.textContent = mf.masterUpdateAvailable
+        ? `الماستر: متاح v${mf.masterVersion}`
+        : `الماستر: مُحدّث (v${mf.masterVersion})`;
+      dom.manifestSlaveFlag.textContent = mf.slaveUpdateAvailable
+        ? `السليفات: متاح v${mf.slaveVersion}`
+        : `السليفات: مُحدّثة (v${mf.slaveVersion})`;
+      dom.manifestNotes.textContent = mf.notes || 'لا توجد ملاحظات إصدار.';
+    }
+
+    // Staged slave.bin status
+    const staged = status.stagedSlave || {};
+    dom.btnTriggerStaged.hidden = !staged.available;
+    dom.stagedSlaveInfo.hidden = !staged.available;
+    if (staged.available) {
+      const kb = (staged.size / 1024).toFixed(1);
+      dom.stagedSlaveInfo.textContent = `ملف slave.bin جاهز في ذاكرة الماستر (${kb} KB) — يمكنك إعادة إرساله للسليفات دون إعادة رفعه.`;
+    }
+
+    // Disable triggers when show is running or job is active
+    const blockActions = showRunning || jobActive;
+    dom.btnOtaCloudCheck.disabled = blockActions;
+    dom.btnCloudUpdateAll.disabled = blockActions;
+    dom.btnCloudUpdateSlaves.disabled = blockActions;
+    dom.btnCloudUpdateMaster.disabled = blockActions;
+    dom.btnLocalSlaveUpload.disabled = blockActions;
+    dom.btnLocalMasterUpload.disabled = blockActions;
+    dom.btnTriggerStaged.disabled = blockActions;
+  }
+
+  async function syncOtaStatusNow(forceConfig = false) {
+    try {
+      const st = await api.getOtaStatus();
+      renderOtaStatus(st, forceConfig);
+    } catch (_) { /* ignore transient poll errors */ }
+  }
+
+  async function handleSaveOtaConfig(e) {
+    e.preventDefault();
+    try {
+      await api.saveOtaConfig({
+        staSsid: dom.otaStaSsid.value.trim(),
+        staPass: dom.otaStaPass.value,
+        manifestUrl: dom.otaManifestUrl.value.trim()
+      });
+      dom.otaStaPass.value = '';
+      await syncOtaStatusNow(true);
+      showToast('تم حفظ إعدادات التحديث السحابي', 'success');
+    } catch (err) {
+      showToast(`فشل الحفظ: ${err.message}`, 'error');
+    }
+  }
+
+  async function handleCloudCheck() {
+    try {
+      await api.saveOtaConfig({
+        staSsid: dom.otaStaSsid.value.trim(),
+        staPass: dom.otaStaPass.value,
+        manifestUrl: dom.otaManifestUrl.value.trim()
+      });
+      dom.otaStaPass.value = '';
+      await api.cloudCheck();
+      showToast('بدأ فحص التحديثات السحابية...', 'info');
+      await syncOtaStatusNow(true);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  function requestCloudUpdate(target) {
+    const labels = {
+      all:    'تحديث السليفات (2 و 3) أولاً ثم تحديث وإعادة تشغيل الماستر (1)',
+      slaves: 'تحميل slave.bin وتحديث السليفات (2 و 3)',
+      master: 'تحميل master.bin وتحديث وإعادة تشغيل الماستر (1)'
+    };
+    openConfirmDialog(
+      'تأكيد التحديث السحابي (OTA)',
+      `سيتم ${labels[target]}. لا تفصل الكهرباء عن اللوحات أثناء التحديث.`,
+      'بدء التحديث الآن',
+      async () => {
+        try {
+          await api.cloudUpdate(target, 6);
+          showToast('بدأ التحديث السحابي — تابع التقدم أسفل اللوحات', 'info');
+          await syncOtaStatusNow();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      }
+    );
+  }
+
+  async function handleLocalSlaveUpload() {
+    const file = dom.localSlaveFile.files[0];
+    const mask = Number(dom.localSlaveTarget.value) || 6;
+    try {
+      await validateFirmwareFile(file);
+      dom.localSlaveProgWrap.hidden = false;
+      dom.localSlaveProgBar.style.width = '0%';
+      dom.localSlaveProgText.textContent = 'جارٍ الرفع 0%...';
+      await api.uploadFirmware(`/api/ota/local/slave?mask=${mask}&autoTrigger=1`, file, false, mask, (pct) => {
+        dom.localSlaveProgBar.style.width = `${pct}%`;
+        dom.localSlaveProgText.textContent = `جارٍ الرفع ${pct}%...`;
+      });
+      dom.localSlaveProgText.textContent = 'اكتمل الرفع — تم إرسال أمر التحديث للسليفات!';
+      dom.localSlaveFile.value = '';
+      showToast('تم حفظ slave.bin وإرسال التحديث للسليفات', 'success');
+      await syncOtaStatusNow();
+    } catch (err) {
+      dom.localSlaveProgWrap.hidden = true;
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleLocalMasterUpload() {
+    const file = dom.localMasterFile.files[0];
+    try {
+      await validateFirmwareFile(file);
+    } catch (err) {
+      showToast(err.message, 'error');
+      return;
+    }
+
+    openConfirmDialog(
+      'تأكيد تحديث الماستر محلياً',
+      `سيتم رفع الملف "${file.name}" وتثبيته على ESP32 Master ثم إعادة تشغيله تلقائياً.`,
+      'رفع وتثبيت الآن',
+      async () => {
+        try {
+          dom.localMasterProgWrap.hidden = false;
+          dom.localMasterProgBar.style.width = '0%';
+          dom.localMasterProgText.textContent = 'جارٍ الرفع 0%...';
+          await api.uploadFirmware('/api/ota/local/master', file, true, 0, (pct) => {
+            dom.localMasterProgBar.style.width = `${pct}%`;
+            dom.localMasterProgText.textContent = `جارٍ الرفع ${pct}%...`;
+          });
+          dom.localMasterProgText.textContent = 'تم التثبيت! جارٍ إعادة تشغيل الماستر...';
+          dom.localMasterFile.value = '';
+          showToast('تم تحديث الماستر بنجاح — سيعيد التشغيل الآن', 'success');
+          await syncOtaStatusNow();
+        } catch (err) {
+          dom.localMasterProgWrap.hidden = true;
+          showToast(err.message, 'error');
+        }
+      }
+    );
+  }
+
+  async function handleTriggerStagedSlaves() {
+    const mask = Number(dom.localSlaveTarget.value) || 6;
+    try {
+      await api.triggerStagedSlaves(mask);
+      showToast('تم إعادة إرسال أمر التحديث للسليفات', 'info');
+      await syncOtaStatusNow();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  // ==========================================================================
+  // Sync Loop
+  // ==========================================================================
+  let lastRenderedNextCue = -2;
+  let lastRenderedPlayback = '';
+
+  async function syncStateNow(forceSettings = false) {
+    try {
+      const state = await api.getState();
+      appState.connected = true;
+      appState.serverState = state;
+      appState.lastSyncPerfMs = performance.now();
+
+      renderConnectionBadge();
+      renderStage(state);
+      renderPlaybackFrame();
+      renderSettings(state, forceSettings);
+
+      if (state.nextCueIdx !== lastRenderedNextCue || state.playback !== lastRenderedPlayback) {
+        lastRenderedNextCue = state.nextCueIdx;
+        lastRenderedPlayback = state.playback;
+        renderCueList();
+      }
+
+      // Poll OTA status actively when OTA tab is visible or an OTA job is running
+      const otaPanelOpen = !document.getElementById('panel-ota').hidden;
+      const otaJobActive = Boolean(appState.otaStatus && appState.otaStatus.job && appState.otaStatus.job.active);
+      if (otaPanelOpen || otaJobActive) {
+        await syncOtaStatusNow(false);
+      }
+    } catch (_) {
+      appState.connected = false;
+      renderConnectionBadge();
+    }
+  }
+
+  async function loadInitialCues() {
+    try {
+      const data = await api.getCues();
+      appState.cues = sortCuesStable(data.cues || []);
+      appState.cuesDirty = false;
+      renderCueList();
+    } catch (_) {
+      showToast('تعذر تحميل جدول الأوامر من الجهاز', 'error');
+    }
+  }
+
+  // ==========================================================================
+  // Wire All Events & Boot
+  // ==========================================================================
+  function wireEvents() {
+    // Stage curtains & mini toggles
+    dom.curtainCards.forEach((card) => {
+      card.addEventListener('click', () => toggleSlot(Number(card.dataset.slot)));
+    });
+    dom.miniToggles.forEach((btn) => {
+      btn.addEventListener('click', () => toggleSlot(Number(btn.dataset.slotToggle)));
+    });
+
+    dom.btnSelectAll.addEventListener('click', () => {
+      appState.selectedMask = 7;
+      updateSelectionUI();
+    });
+    dom.btnSelectNone.addEventListener('click', () => {
+      appState.selectedMask = 0;
+      updateSelectionUI();
+    });
+    dom.btnQuickOn.addEventListener('click', () => handleLiveKeyPress(3));
+    dom.btnBlackout.addEventListener('click', async () => {
+      try {
+        await api.sendCmd(7, 2);
+        await syncStateNow();
+        showToast('تم إطفاء جميع الستائر (Blackout)', 'info');
+      } catch (err) {
+        showToast(`فشل إطفاء الكل: ${err.message}`, 'error');
+      }
+    });
+
+    // Playback buttons
+    dom.btnShowStart.addEventListener('click', async () => {
+      try {
+        if (appState.cuesDirty) {
+          await saveCuesToDevice(true);
+        }
+        if (appState.serverState && appState.serverState.playback === 'PAUSED') {
+          await api.resumeShow();
+        } else {
+          await api.startShow(0);
+        }
+        await syncStateNow();
+      } catch (err) {
+        showToast(`فشل التشغيل: ${err.message}`, 'error');
+      }
+    });
+
+    dom.btnShowPause.addEventListener('click', async () => {
+      try {
+        await api.pauseShow();
+        await syncStateNow();
+      } catch (err) {
+        showToast(`فشل الإيقاف المؤقت: ${err.message}`, 'error');
+      }
+    });
+
+    dom.btnShowStop.addEventListener('click', async () => {
+      try {
+        await api.stopShow(dom.chkStopBlackout.checked);
+        await syncStateNow();
+      } catch (err) {
+        showToast(`فشل الإيقاف: ${err.message}`, 'error');
+      }
+    });
+
+    dom.btnSeekGo.addEventListener('click', () => {
+      const m = Math.max(0, Math.min(99, parseInt(dom.seekMin.value, 10) || 0));
+      const s = Math.max(0, Math.min(59, parseInt(dom.seekSec.value, 10) || 0));
+      seekToCue((m * 60 + s) * 1000);
+    });
+
+    // Time nudge buttons
+    document.querySelectorAll('.nudge-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const delta = Number(btn.dataset.nudge) || 5;
+        const m = parseInt(dom.cueMin.value, 10) || 0;
+        const s = parseInt(dom.cueSec.value, 10) || 0;
+        const total = Math.min(99 * 60 + 59, Math.max(0, m * 60 + s + delta));
+        dom.cueMin.value = String(Math.floor(total / 60));
+        dom.cueSec.value = String(total % 60);
+      });
+    });
+
+    // Cue form & backup actions
+    dom.cueForm.addEventListener('submit', handleCueFormSubmit);
+    dom.btnCueCancel.addEventListener('click', resetCueForm);
+    dom.btnSaveCues.addEventListener('click', () => saveCuesToDevice(false));
+    dom.btnExportJson.addEventListener('click', exportCuesJson);
+    dom.btnImportJson.addEventListener('click', () => dom.importFileInput.click());
+    dom.importFileInput.addEventListener('change', (e) => {
+      importCuesJson(e.target.files[0]);
+      e.target.value = '';
+    });
+
+    // Native <dialog> confirmation (shared by Clear All & OTA actions)
+    dom.btnClearCues.addEventListener('click', () => {
+      if (appState.cues.length === 0) return;
+      openConfirmDialog(
+        'تأكيد المسح',
+        'هل أنت متأكد من مسح جميع أوامر العرض المجدولة؟',
+        'نعم، مسح الكل',
+        () => {
+          appState.cues = [];
+          appState.cuesDirty = true;
+          resetCueForm();
+          renderCueList();
+          showToast('تم مسح الجدول — اضغط «حفظ على الجهاز» لتأكيد المسح', 'info');
+        }
+      );
+    });
+    dom.confirmCancel.addEventListener('click', () => {
+      appState.confirmCallback = null;
+      dom.confirmDialog.close();
+    });
+    dom.confirmOk.addEventListener('click', () => {
+      const cb = appState.confirmCallback;
+      appState.confirmCallback = null;
+      dom.confirmDialog.close();
+      if (cb) cb();
+    });
+
+    // Settings
+    initMappingAutoSwap();
+    dom.settingsForm.addEventListener('submit', handleSaveSettings);
+
+    // Dual-Mode OTA events
+    dom.btnOtaRefresh.addEventListener('click', () => syncOtaStatusNow(true));
+    dom.otaCloudConfigForm.addEventListener('submit', handleSaveOtaConfig);
+    dom.btnOtaCloudCheck.addEventListener('click', handleCloudCheck);
+    dom.btnCloudUpdateAll.addEventListener('click', () => requestCloudUpdate('all'));
+    dom.btnCloudUpdateSlaves.addEventListener('click', () => requestCloudUpdate('slaves'));
+    dom.btnCloudUpdateMaster.addEventListener('click', () => requestCloudUpdate('master'));
+    dom.btnLocalSlaveUpload.addEventListener('click', handleLocalSlaveUpload);
+    dom.btnLocalMasterUpload.addEventListener('click', handleLocalMasterUpload);
+    dom.btnTriggerStaged.addEventListener('click', handleTriggerStagedSlaves);
+    document.getElementById('tab-ota').addEventListener('click', () => syncOtaStatusNow(false));
+
+    // Mock panel tools
+    if (IS_MOCK_MODE) {
+      dom.mockPanel.hidden = false;
+      dom.btnMockToggle2.addEventListener('click', () => {
+        mockBackend.toggleMockOnline(2);
+        syncStateNow();
+      });
+      dom.btnMockToggle3.addEventListener('click', () => {
+        mockBackend.toggleMockOnline(3);
+        syncStateNow();
+      });
+      dom.btnMockResetDemo.addEventListener('click', async () => {
+        mockBackend.resetDemo();
+        await loadInitialCues();
+        await syncStateNow();
+        showToast('تمت استعادة العرض التجريبي', 'success');
+      });
+    }
+  }
+
+  async function init() {
+    initTabs();
+    buildLiveKeypad();
+    buildCueKeyPicker();
+    updateSelectionUI();
+    wireEvents();
+    renderConnectionBadge();
+
+    await loadInitialCues();
+    await syncStateNow(true);
+    await syncOtaStatusNow(true);
+
+    // Poll ESP32 (or Mock backend) at 500ms while smooth clock updates every 150ms
+    appState.pollTimer = setInterval(() => syncStateNow(false), IS_MOCK_MODE ? 250 : 600);
+    setInterval(renderPlaybackFrame, 150);
+  }
+
+  init();
+})();

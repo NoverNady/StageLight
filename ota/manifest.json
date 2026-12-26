@@ -1,0 +1,12 @@
+{
+  "version": "1.2.0",
+  "notes": "تحسينات واجهة العرض وسرعة الاستجابة ودعم التحديث اللاسلكي",
+  "master": {
+    "version": "1.2.0",
+    "url": "https://github.com/<user>/<repo>/releases/download/v1.2.0/master.bin"
+  },
+  "slave": {
+    "version": "1.2.0",
+    "url": "https://github.com/<user>/<repo>/releases/download/v1.2.0/slave.bin"
+  }
+}
