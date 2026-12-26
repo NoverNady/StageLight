@@ -1,73 +1,70 @@
 {
   "app": "StageLight",
   "version": 1,
-  "name": "عرض اختبار التزامن والألوان",
+  "name": "عرض اختبار الانتقالات والتزامن",
   "cues": [
     {
       "timeMs": 0,
       "mask": 7,
       "keyIdx": 3,
+      "transition": 0,
       "label": "تشغيل الكل - بداية الاختبار"
     },
     {
       "timeMs": 2000,
       "mask": 7,
-      "keyIdx": 7,
-      "label": "أبيض للكل - تأكيد التزامن"
+      "keyIdx": 4,
+      "transition": 0,
+      "label": "فوري - أحمر للكل"
     },
     {
       "timeMs": 5000,
-      "mask": 1,
-      "keyIdx": 4,
-      "label": "اختبار الستارة اليمنى - أحمر"
+      "mask": 7,
+      "keyIdx": 20,
+      "transition": 1,
+      "label": "تدرج ناعم - أحمر إلى أصفر"
     },
     {
-      "timeMs": 8000,
-      "mask": 2,
-      "keyIdx": 5,
-      "label": "اختبار الستارة الوسطى - أخضر"
-    },
-    {
-      "timeMs": 11000,
-      "mask": 4,
+      "timeMs": 9000,
+      "mask": 7,
       "keyIdx": 6,
-      "label": "اختبار الستارة اليسرى - أزرق"
+      "transition": 2,
+      "label": "تعتيم وتغيير ناعم - أصفر إلى أزرق"
     },
     {
       "timeMs": 14000,
       "mask": 1,
       "keyIdx": 4,
+      "transition": 0,
       "label": "تزامن مختلف - يمين أحمر"
     },
     {
       "timeMs": 14000,
       "mask": 2,
       "keyIdx": 7,
+      "transition": 0,
       "label": "تزامن مختلف - وسط أبيض"
     },
     {
       "timeMs": 14000,
       "mask": 4,
       "keyIdx": 6,
+      "transition": 0,
       "label": "تزامن مختلف - شمال أزرق"
     },
     {
       "timeMs": 18000,
       "mask": 7,
-      "keyIdx": 20,
-      "label": "تزامن الكل - أصفر"
-    },
-    {
-      "timeMs": 21000,
-      "mask": 7,
       "keyIdx": 13,
-      "label": "تزامن الكل - سماوي"
+      "transition": 1,
+      "label": "تدرج ناعم للكل - سماوي"
     },
     {
-      "timeMs": 24000,
+      "timeMs": 22000,
       "mask": 7,
       "keyIdx": 2,
-      "label": "إطفاء الكل - نهاية الاختبار"
+      "transition": 2,
+      "label": "تلاشي وإطفاء ناعم - نهاية الاختبار"
     }
   ]
 }

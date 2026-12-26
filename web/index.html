@@ -281,6 +281,16 @@
                     <label for="cue-label" class="field-label">ملاحظة المشهد (اختياري)</label>
                     <input id="cue-label" name="label" type="text" maxlength="32" placeholder="مثال: دخول المشهد الأول" autocomplete="off">
                   </div>
+
+                  <!-- Transition Mode -->
+                  <div class="form-field">
+                    <label for="cue-transition" class="field-label">نوع الانتقال</label>
+                    <select id="cue-transition" name="transition">
+                      <option value="0">فوري (Instant)</option>
+                      <option value="1">تدرج ألوان ناعم (Smooth Glide)</option>
+                      <option value="2">تعتيم وتغيير ناعم (Dip-to-Dim)</option>
+                    </select>
+                  </div>
                 </div>
 
                 <!-- Target Curtains Sync Chips -->
@@ -411,6 +421,41 @@
                 </div>
 
                 <div id="boards-config-list" class="boards-list"></div>
+              </div>
+
+              <!-- Transition & Red Wake-Up Flash Mitigation Settings -->
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <h2>إعدادات التدرج وتفادي ومضة الأحمر</h2>
+                    <p class="muted-text">ضبط سرعة التدرج الناعم وتقليل ومضة اللون الأحمر عند الاستيقاظ من الإطفاء.</p>
+                  </div>
+                </div>
+
+                <div class="setting-toggle-box" style="margin-block-start: 0; padding-block-start: 0; border-block-start: 0;">
+                  <label class="switch-row" for="cfg-pre-dim">
+                    <input type="checkbox" id="cfg-pre-dim" checked>
+                    <span>
+                      <strong>تفعيل التعتيم قبل الإطفاء</strong>
+                      <small>يخفّض السطوع تدريجياً قبل إرسال أمر OFF ليعطي إطفاءً ناعماً ويقلّل ومضة التشغيل التالية.</small>
+                    </span>
+                  </label>
+                </div>
+
+                <div class="trans-settings-grid">
+                  <div class="form-field">
+                    <label for="cfg-dim-steps" class="field-label">عدد درجات السطوع (2–6)</label>
+                    <input id="cfg-dim-steps" type="number" min="2" max="6" value="4" inputmode="numeric">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-step-delay" class="field-label">سرعة خطوات التدرج (ms)</label>
+                    <input id="cfg-step-delay" type="number" min="160" max="600" step="10" value="220" inputmode="numeric">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-wake-delay" class="field-label">زمن الانتظار بعد التشغيل ON (ms)</label>
+                    <input id="cfg-wake-delay" type="number" min="80" max="350" step="10" value="140" inputmode="numeric">
+                  </div>
+                </div>
               </div>
 
               <div class="settings-save-bar">

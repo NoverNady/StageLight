@@ -52,19 +52,25 @@
   const MAX_CUES = 100;
   const MOCK_STORAGE_KEY = 'stagelight_mock_v1';
 
+  // 15-color circular Hue Wheel matching shared/protocol.h
+  const HUE_WHEEL = [4, 8, 12, 16, 20, 9, 5, 17, 13, 21, 6, 10, 14, 18, 22];
+  const TRANSITION_META = [
+    { id: 0, short: '',           name: 'فوري' },
+    { id: 1, short: 'ناعم',       name: 'تدرج ألوان ناعم' },
+    { id: 2, short: 'تعتيم ناعم', name: 'تعتيم وتغيير ناعم' }
+  ];
+
   // Diagnostic test show (matches shows/test_show.json)
   const TEST_SHOW_CUES = [
-    { timeMs: 0,     mask: 7, keyIdx: 3,  label: 'تشغيل الكل - بداية الاختبار' },
-    { timeMs: 2000,  mask: 7, keyIdx: 7,  label: 'أبيض للكل - تأكيد التزامن' },
-    { timeMs: 5000,  mask: 1, keyIdx: 4,  label: 'اختبار الستارة اليمنى - أحمر' },
-    { timeMs: 8000,  mask: 2, keyIdx: 5,  label: 'اختبار الستارة الوسطى - أخضر' },
-    { timeMs: 11000, mask: 4, keyIdx: 6,  label: 'اختبار الستارة اليسرى - أزرق' },
-    { timeMs: 14000, mask: 1, keyIdx: 4,  label: 'تزامن مختلف - يمين أحمر' },
-    { timeMs: 14000, mask: 2, keyIdx: 7,  label: 'تزامن مختلف - وسط أبيض' },
-    { timeMs: 14000, mask: 4, keyIdx: 6,  label: 'تزامن مختلف - شمال أزرق' },
-    { timeMs: 18000, mask: 7, keyIdx: 20, label: 'تزامن الكل - أصفر' },
-    { timeMs: 21000, mask: 7, keyIdx: 13, label: 'تزامن الكل - سماوي' },
-    { timeMs: 24000, mask: 7, keyIdx: 2,  label: 'إطفاء الكل - نهاية الاختبار' }
+    { timeMs: 0,     mask: 7, keyIdx: 3,  transition: 0, label: 'تشغيل الكل - بداية الاختبار' },
+    { timeMs: 2000,  mask: 7, keyIdx: 4,  transition: 0, label: 'فوري - أحمر للكل' },
+    { timeMs: 5000,  mask: 7, keyIdx: 20, transition: 1, label: 'تدرج ناعم - أحمر إلى أصفر' },
+    { timeMs: 9000,  mask: 7, keyIdx: 6,  transition: 2, label: 'تعتيم وتغيير ناعم - أصفر إلى أزرق' },
+    { timeMs: 14000, mask: 1, keyIdx: 4,  transition: 0, label: 'تزامن مختلف - يمين أحمر' },
+    { timeMs: 14000, mask: 2, keyIdx: 7,  transition: 0, label: 'تزامن مختلف - وسط أبيض' },
+    { timeMs: 14000, mask: 4, keyIdx: 6,  transition: 0, label: 'تزامن مختلف - شمال أزرق' },
+    { timeMs: 18000, mask: 7, keyIdx: 13, transition: 1, label: 'تدرج ناعم للكل - سماوي' },
+    { timeMs: 22000, mask: 7, keyIdx: 2,  transition: 2, label: 'تلاشي وإطفاء ناعم - نهاية الاختبار' }
   ];
 
   const IS_MOCK_MODE = (
@@ -120,11 +126,15 @@
       this.pausedElapsedMs = 0;
       this.nextCueIdx = 0;
       this.autoOnBeforeColor = true;
+      this.wakeDelayMs = 140;
+      this.dimSteps = 4;
+      this.stepDelayMs = 220;
+      this.preDimBeforeOff = true;
       this.mapping = { right: 1, center: 2, left: 3 };
       this.boards = [
-        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.2.0', otaState: 'IDLE', otaDetail: '' },
-        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.2.0', otaState: 'IDLE', otaDetail: '' },
-        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.2.0', otaState: 'IDLE', otaDetail: '' }
+        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.3.0', otaState: 'IDLE', otaDetail: '' },
+        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.3.0', otaState: 'IDLE', otaDetail: '' },
+        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.3.0', otaState: 'IDLE', otaDetail: '' }
       ];
       this.otaConfig = {
         staSsid: 'TheaterWiFi',
@@ -144,9 +154,14 @@
       this.otaJob = { active: false, mode: 'IDLE', phase: 'IDLE', progress: 0, message: '', error: '' };
       this.otaTimers = [];
       this.curtains = [
-        { slot: 'right',  power: false, colorKey: 7, modeKey: -1, lastKey: 2 },
-        { slot: 'center', power: false, colorKey: 7, modeKey: -1, lastKey: 2 },
-        { slot: 'left',   power: false, colorKey: 7, modeKey: -1, lastKey: 2 }
+        { slot: 'right',  power: false, colorKey: 7, modeKey: -1, lastKey: 2, dimLevel: 4 },
+        { slot: 'center', power: false, colorKey: 7, modeKey: -1, lastKey: 2, dimLevel: 4 },
+        { slot: 'left',   power: false, colorKey: 7, modeKey: -1, lastKey: 2, dimLevel: 4 }
+      ];
+      this.transitions = [
+        { steps: [], index: 0, nextAt: 0, active: false },
+        { steps: [], index: 0, nextAt: 0, active: false },
+        { steps: [], index: 0, nextAt: 0, active: false }
       ];
       this.cues = this.defaultDemoCues();
       this.loadLocal();
@@ -205,38 +220,141 @@
       return 0;
     }
 
-    tick() {
-      if (this.playback !== 'RUNNING') return;
-      const elapsed = this.getElapsedMs();
-      while (this.nextCueIdx < this.cues.length && this.cues[this.nextCueIdx].timeMs <= elapsed) {
-        const batchTime = this.cues[this.nextCueIdx].timeMs;
-        const batch = [];
-        while (this.nextCueIdx < this.cues.length && this.cues[this.nextCueIdx].timeMs === batchTime) {
-          batch.push(this.cues[this.nextCueIdx]);
-          this.nextCueIdx++;
+    cancelAllTransitions() {
+      this.transitions.forEach((tr) => { tr.active = false; tr.steps = []; tr.index = 0; });
+    }
+
+    planSlotTransition(slot, targetKey, transMode) {
+      const st = this.curtains[slot];
+      const tr = this.transitions[slot];
+      const steps = [];
+      const wasOn = st.power;
+      const curColor = st.colorKey;
+      const dimN = this.dimSteps;
+      const stepMs = this.stepDelayMs;
+      const wakeMs = this.wakeDelayMs;
+
+      if (targetKey === 2) {
+        if (wasOn && (transMode === 1 || transMode === 2 || this.preDimBeforeOff)) {
+          for (let i = 0; i < dimN; i++) steps.push({ key: 1, wait: stepMs });
         }
-        // Group same keyIdx into synchronized bitmasks; run ON first
-        const grouped = new Map();
-        for (const c of batch) {
-          grouped.set(c.keyIdx, (grouped.get(c.keyIdx) || 0) | (c.mask & 0x07));
+        steps.push({ key: 2, wait: 0 });
+      } else if (targetKey === 3 || targetKey === 0 || targetKey === 1) {
+        steps.push({ key: targetKey, wait: 0 });
+      } else if (transMode === 2 && (isColorKey(targetKey) || isModeKey(targetKey))) {
+        if (wasOn) {
+          for (let i = 0; i < dimN; i++) steps.push({ key: 1, wait: stepMs });
+          const sIdx = HUE_WHEEL.indexOf(curColor);
+          const eIdx = HUE_WHEEL.indexOf(targetKey);
+          if (sIdx >= 0 && eIdx >= 0 && sIdx !== eIdx) {
+            const cw = (eIdx - sIdx + 15) % 15;
+            const ccw = (sIdx - eIdx + 15) % 15;
+            const dist = Math.min(cw, ccw);
+            const dir = cw <= ccw ? 1 : -1;
+            if (dist >= 2) {
+              const mid = HUE_WHEEL[(sIdx + dir * Math.floor(dist / 2) + 15) % 15];
+              steps.push({ key: mid, wait: stepMs });
+            }
+          }
+          steps.push({ key: targetKey, wait: stepMs });
+          for (let i = 0; i < dimN; i++) steps.push({ key: 0, wait: i + 1 < dimN ? stepMs : 0 });
+        } else {
+          if (this.autoOnBeforeColor) steps.push({ key: 3, wait: wakeMs });
+          steps.push({ key: targetKey, wait: stepMs });
+          for (let i = 0; i < dimN; i++) steps.push({ key: 0, wait: i + 1 < dimN ? stepMs : 0 });
         }
-        if (grouped.has(3)) {
-          this.applySlotCmd(grouped.get(3), 3, false);
+      } else if (transMode === 1 && (isColorKey(targetKey) || isModeKey(targetKey))) {
+        const sIdx = wasOn ? HUE_WHEEL.indexOf(curColor) : -1;
+        const eIdx = HUE_WHEEL.indexOf(targetKey);
+        if (sIdx >= 0 && eIdx >= 0 && sIdx !== eIdx) {
+          const cw = (eIdx - sIdx + 15) % 15;
+          const ccw = (sIdx - eIdx + 15) % 15;
+          const dist = Math.min(cw, ccw);
+          const dir = cw <= ccw ? 1 : -1;
+          if (dist - 1 <= 4) {
+            for (let k = 1; k < dist; k++) {
+              steps.push({ key: HUE_WHEEL[(sIdx + dir * k + 15) % 15], wait: stepMs });
+            }
+          } else {
+            let prev = 0;
+            for (let j = 1; j <= 4; j++) {
+              let off = Math.floor((j * dist + 2) / 5);
+              if (off <= prev) off = prev + 1;
+              if (off >= dist) break;
+              prev = off;
+              steps.push({ key: HUE_WHEEL[(sIdx + dir * off + 15) % 15], wait: stepMs });
+            }
+          }
+          steps.push({ key: targetKey, wait: 0 });
+        } else {
+          if (!wasOn && this.autoOnBeforeColor) steps.push({ key: 3, wait: wakeMs });
+          steps.push({ key: targetKey, wait: 0 });
         }
-        for (const [k, m] of grouped.entries()) {
-          if (k !== 3) this.applySlotCmd(m, k, true);
+      } else {
+        if (!wasOn && this.autoOnBeforeColor && (isColorKey(targetKey) || isModeKey(targetKey))) {
+          steps.push({ key: 3, wait: wakeMs });
+        }
+        steps.push({ key: targetKey, wait: 0 });
+      }
+
+      tr.steps = steps;
+      tr.index = 0;
+      tr.nextAt = Date.now();
+      tr.active = steps.length > 0;
+    }
+
+    tickTransitions() {
+      const now = Date.now();
+      for (let s = 0; s < 3; s++) {
+        const tr = this.transitions[s];
+        while (tr.active && tr.index < tr.steps.length && now >= tr.nextAt) {
+          const step = tr.steps[tr.index++];
+          this.applySlotRaw(1 << s, step.key);
+          if (tr.index >= tr.steps.length) {
+            tr.active = false;
+          } else {
+            tr.nextAt = now + step.wait;
+          }
         }
       }
     }
 
-    applySlotCmd(mask, keyIdx, allowAutoOn = true) {
-      if (allowAutoOn && this.autoOnBeforeColor && (isColorKey(keyIdx) || isModeKey(keyIdx))) {
-        let offMask = 0;
-        for (let s = 0; s < 3; s++) {
-          if ((mask & (1 << s)) && !this.curtains[s].power) offMask |= (1 << s);
+    tick() {
+      if (this.playback === 'RUNNING') {
+        const elapsed = this.getElapsedMs();
+        while (this.nextCueIdx < this.cues.length && this.cues[this.nextCueIdx].timeMs <= elapsed) {
+          const batchTime = this.cues[this.nextCueIdx].timeMs;
+          const batch = [];
+          while (this.nextCueIdx < this.cues.length && this.cues[this.nextCueIdx].timeMs === batchTime) {
+            batch.push(this.cues[this.nextCueIdx]);
+            this.nextCueIdx++;
+          }
+          let onMask = 0;
+          for (const c of batch) {
+            if (c.keyIdx === 3) onMask |= (c.mask & 0x07);
+          }
+          if (onMask) {
+            for (let s = 0; s < 3; s++) {
+              if (onMask & (1 << s)) this.transitions[s].active = false;
+            }
+            this.applySlotRaw(onMask, 3);
+          }
+          for (const c of batch) {
+            if (c.keyIdx === 3) continue;
+            for (let s = 0; s < 3; s++) {
+              if ((c.mask & (1 << s)) === 0) continue;
+              this.planSlotTransition(s, c.keyIdx, Number(c.transition) || 0);
+              if (onMask & (1 << s)) {
+                this.transitions[s].nextAt = Date.now() + this.wakeDelayMs;
+              }
+            }
+          }
         }
-        if (offMask) this.applySlotCmd(offMask, 3, false);
       }
+      this.tickTransitions();
+    }
+
+    applySlotRaw(mask, keyIdx) {
       for (let s = 0; s < 3; s++) {
         if ((mask & (1 << s)) === 0) continue;
         const st = this.curtains[s];
@@ -246,6 +364,10 @@
           st.modeKey = -1;
         } else if (keyIdx === 3) {
           st.power = true;
+        } else if (keyIdx === 1) {
+          if (st.dimLevel > 0) st.dimLevel--;
+        } else if (keyIdx === 0) {
+          if (st.dimLevel < this.dimSteps) st.dimLevel++;
         } else if (isColorKey(keyIdx)) {
           st.power = true;
           st.colorKey = keyIdx;
@@ -255,6 +377,20 @@
           st.modeKey = keyIdx;
         }
       }
+    }
+
+    applySlotCmd(mask, keyIdx, allowAutoOn = true) {
+      for (let s = 0; s < 3; s++) {
+        if (mask & (1 << s)) this.transitions[s].active = false;
+      }
+      if (allowAutoOn && this.autoOnBeforeColor && (isColorKey(keyIdx) || isModeKey(keyIdx))) {
+        let offMask = 0;
+        for (let s = 0; s < 3; s++) {
+          if ((mask & (1 << s)) && !this.curtains[s].power) offMask |= (1 << s);
+        }
+        if (offMask) this.applySlotRaw(offMask, 3);
+      }
+      this.applySlotRaw(mask, keyIdx);
     }
 
     findFirstCueAtOrAfter(ms) {
@@ -283,6 +419,10 @@
         cueCount: this.cues.length,
         durationMs: this.cues.length ? this.cues[this.cues.length - 1].timeMs : 0,
         autoOnBeforeColor: this.autoOnBeforeColor,
+        wakeDelayMs: this.wakeDelayMs,
+        dimSteps: this.dimSteps,
+        stepDelayMs: this.stepDelayMs,
+        preDimBeforeOff: this.preDimBeforeOff,
         mapping: { ...this.mapping },
         boards: this.boards.map(b => ({ ...b })),
         curtains
@@ -301,6 +441,7 @@
     }
 
     startShow(fromMs = 0) {
+      this.cancelAllTransitions();
       this.pausedElapsedMs = fromMs;
       this.startWallMs = Date.now() - fromMs;
       this.playback = 'RUNNING';
@@ -311,6 +452,7 @@
 
     pauseShow() {
       if (this.playback === 'RUNNING') {
+        this.cancelAllTransitions();
         this.pausedElapsedMs = this.getElapsedMs();
         this.playback = 'PAUSED';
       }
@@ -327,6 +469,7 @@
     }
 
     stopShow(blackout = false) {
+      this.cancelAllTransitions();
       this.playback = 'IDLE';
       this.pausedElapsedMs = 0;
       this.nextCueIdx = 0;
@@ -335,6 +478,7 @@
     }
 
     seekShow(timeMs, start = false) {
+      this.cancelAllTransitions();
       this.pausedElapsedMs = Math.max(0, timeMs);
       this.nextCueIdx = this.findFirstCueAtOrAfter(this.pausedElapsedMs);
       if (start || this.playback === 'RUNNING') {
@@ -359,9 +503,11 @@
           }
         }
       }
-      if (typeof payload.autoOnBeforeColor === 'boolean') {
-        this.autoOnBeforeColor = payload.autoOnBeforeColor;
-      }
+      if (typeof payload.autoOnBeforeColor === 'boolean') this.autoOnBeforeColor = payload.autoOnBeforeColor;
+      if (payload.wakeDelayMs) this.wakeDelayMs = Math.max(80, Math.min(350, Number(payload.wakeDelayMs)));
+      if (payload.dimSteps) this.dimSteps = Math.max(2, Math.min(6, Number(payload.dimSteps)));
+      if (payload.stepDelayMs) this.stepDelayMs = Math.max(160, Math.min(600, Number(payload.stepDelayMs)));
+      if (typeof payload.preDimBeforeOff === 'boolean') this.preDimBeforeOff = payload.preDimBeforeOff;
       this.saveLocal();
       return { ok: true };
     }
@@ -749,6 +895,7 @@
     cueMin:           document.getElementById('cue-min'),
     cueSec:           document.getElementById('cue-sec'),
     cueLabel:         document.getElementById('cue-label'),
+    cueTransition:    document.getElementById('cue-transition'),
     pickerSwatch:     document.getElementById('picker-selected-swatch'),
     pickerName:       document.getElementById('picker-selected-name'),
     cueKeyPicker:     document.getElementById('cue-key-picker'),
@@ -771,6 +918,10 @@
     mapCenter:        document.getElementById('map-center'),
     mapLeft:          document.getElementById('map-left'),
     cfgAutoOn:        document.getElementById('cfg-auto-on'),
+    cfgPreDim:        document.getElementById('cfg-pre-dim'),
+    cfgDimSteps:      document.getElementById('cfg-dim-steps'),
+    cfgStepDelay:     document.getElementById('cfg-step-delay'),
+    cfgWakeDelay:     document.getElementById('cfg-wake-delay'),
     boardsConfigList: document.getElementById('boards-config-list'),
 
     mockPanel:        document.getElementById('mock-panel'),
@@ -954,9 +1105,14 @@
 
       if (!curtain.power) {
         card.style.setProperty('--curtain-color', '#1a1f30');
+        card.style.removeProperty('--curtain-dim-opacity');
         stateBadge.textContent = 'مطفأ';
       } else {
         card.classList.add('is-on');
+        const maxSteps = Math.max(2, Number(state.dimSteps) || 4);
+        const dimLvl = (curtain.dimLevel !== undefined) ? Number(curtain.dimLevel) : maxSteps;
+        const opacity = (0.28 + (Math.max(0, Math.min(maxSteps, dimLvl)) / maxSteps) * 0.66).toFixed(2);
+        card.style.setProperty('--curtain-dim-opacity', opacity);
         if (curtain.modeKey >= 0 && KEYS[curtain.modeKey]) {
           const mk = KEYS[curtain.modeKey];
           card.style.setProperty('--curtain-color', mk.hex || '#38bdf8');
@@ -1190,6 +1346,14 @@
       const actionText = document.createElement('span');
       actionText.textContent = `${k.name} • ${maskToNames(cue.mask)}`;
       actionLine.appendChild(actionText);
+
+      const trIdx = Number(cue.transition) || 0;
+      if (trIdx > 0 && TRANSITION_META[trIdx]) {
+        const trBadge = document.createElement('span');
+        trBadge.className = trIdx === 2 ? 'cue-trans-badge is-dip' : 'cue-trans-badge';
+        trBadge.textContent = TRANSITION_META[trIdx].short;
+        actionLine.appendChild(trBadge);
+      }
       details.appendChild(actionLine);
 
       if (cue.label) {
@@ -1252,6 +1416,7 @@
     dom.cueMin.value = String(Math.floor(totalSec / 60));
     dom.cueSec.value = String(totalSec % 60);
     dom.cueLabel.value = cue.label || '';
+    dom.cueTransition.value = String(Number(cue.transition) || 0);
     appState.selectedMask = cue.mask;
     updateSelectionUI();
     setPickerKey(cue.keyIdx);
@@ -1268,6 +1433,7 @@
     dom.btnCueSubmit.querySelector('span').textContent = 'إضافة إلى الجدول';
     dom.btnCueCancel.hidden = true;
     dom.cueLabel.value = '';
+    dom.cueTransition.value = '0';
   }
 
   function handleCueFormSubmit(e) {
@@ -1286,6 +1452,7 @@
       timeMs,
       mask: appState.selectedMask & 0x07,
       keyIdx: appState.pickerKeyIdx,
+      transition: Math.max(0, Math.min(2, parseInt(dom.cueTransition.value, 10) || 0)),
       label
     };
 
@@ -1394,6 +1561,7 @@
             timeMs: Math.max(0, Number(item.timeMs) || 0),
             mask: (Number(item.mask) || 7) & 0x07,
             keyIdx: Math.max(0, Math.min(23, Number(item.keyIdx) || 0)),
+            transition: Math.max(0, Math.min(2, Number(item.transition) || 0)),
             label: String(item.label || '').trim().slice(0, 32)
           }))
           .filter((item) => item.mask !== 0);
@@ -1450,6 +1618,10 @@
       dom.mapCenter.value = String(state.mapping.center);
       dom.mapLeft.value = String(state.mapping.left);
       dom.cfgAutoOn.checked = Boolean(state.autoOnBeforeColor);
+      if (state.preDimBeforeOff !== undefined) dom.cfgPreDim.checked = Boolean(state.preDimBeforeOff);
+      if (state.dimSteps) dom.cfgDimSteps.value = String(state.dimSteps);
+      if (state.stepDelayMs) dom.cfgStepDelay.value = String(state.stepDelayMs);
+      if (state.wakeDelayMs) dom.cfgWakeDelay.value = String(state.wakeDelayMs);
       appState.configInitialized = true;
       buildBoardConfigCards(state.boards);
     } else {
@@ -1574,7 +1746,11 @@
       await api.saveConfig({
         mapping,
         families,
-        autoOnBeforeColor: dom.cfgAutoOn.checked
+        autoOnBeforeColor: dom.cfgAutoOn.checked,
+        preDimBeforeOff: dom.cfgPreDim.checked,
+        dimSteps: Math.max(2, Math.min(6, parseInt(dom.cfgDimSteps.value, 10) || 4)),
+        stepDelayMs: Math.max(160, Math.min(600, parseInt(dom.cfgStepDelay.value, 10) || 220)),
+        wakeDelayMs: Math.max(80, Math.min(350, parseInt(dom.cfgWakeDelay.value, 10) || 140))
       });
       await syncStateNow(true);
       showToast('تم حفظ الإعدادات وتحديث اللوحات بنجاح', 'success');

@@ -11,7 +11,7 @@
 // ============================================================================
 // Firmware Versioning
 // ============================================================================
-#define FW_VERSION                "1.2.0"
+#define FW_VERSION                "1.3.0"
 #define MASTER_FW_VERSION         FW_VERSION
 #define SLAVE_FW_VERSION          FW_VERSION
 #define FW_VERSION_MAX_LEN        16
@@ -41,9 +41,16 @@
 #define SLAVE_HB_INTERVAL_MS      2000UL
 #define SLAVE_OFFLINE_TIMEOUT_MS  6000UL
 #define IR_GUARD_GAP_MS           160UL  // Recovery gap after normal IR commands
-#define IR_POST_ON_GAP_MS         260UL  // Extra wake-up gap after KEY_ON (keyIdx 3)
+#define IR_POST_ON_GAP_MS         140UL  // Tighter post-ON wake-up gap to minimize Red flash
 #define IR_NEC_BITS               32
 #define IR_NEC_REPEATS            0
+
+// Per-cue lighting transition modes
+enum TransitionMode : uint8_t {
+  TRANS_INSTANT = 0,  // فوري
+  TRANS_GLIDE   = 1,  // تدرج ألوان ناعم
+  TRANS_DIP_DIM = 2   // تعتيم وتغيير ناعم
+};
 
 // Stage slot indices & bitmasks (Right / Center / Left)
 enum StageSlot : uint8_t {
@@ -201,6 +208,33 @@ inline bool isModeKey(uint8_t keyIdx) {
           keyIdx == KEY_STROBE ||
           keyIdx == KEY_FADE ||
           keyIdx == KEY_SMOOTH);
+}
+
+// 15-color circular Hue Wheel (exact 0..23 protocol key indices)
+static const uint8_t HUE_WHEEL_LEN = 15;
+static const uint8_t HUE_WHEEL[HUE_WHEEL_LEN] = {
+  KEY_RED,          // 4
+  KEY_RED_ORANGE,   // 8
+  KEY_ORANGE,       // 12
+  KEY_LIGHT_ORANGE, // 16
+  KEY_YELLOW,       // 20
+  KEY_LIGHT_GREEN,  // 9
+  KEY_GREEN,        // 5
+  KEY_TEAL,         // 17
+  KEY_CYAN,         // 13
+  KEY_DARK_CYAN,    // 21
+  KEY_BLUE,         // 6
+  KEY_DARK_BLUE,    // 10
+  KEY_PURPLE,       // 14
+  KEY_VIOLET,       // 18
+  KEY_PINK          // 22
+};
+
+inline int8_t hueWheelIndex(uint8_t keyIdx) {
+  for (uint8_t i = 0; i < HUE_WHEEL_LEN; i++) {
+    if (HUE_WHEEL[i] == keyIdx) return static_cast<int8_t>(i);
+  }
+  return -1;
 }
 
 inline uint8_t boardIdToBit(uint8_t boardId) {

@@ -26,7 +26,14 @@ public:
       _count(0),
       _lastSendEndMs(0),
       _requiredGapMs(IR_GUARD_GAP_MS),
+      _postOnGapMs(IR_POST_ON_GAP_MS),
       _hasSentOnce(false) {}
+
+  void setPostOnGapMs(uint16_t ms) {
+    if (ms < 80) ms = 80;
+    if (ms > 350) ms = 350;
+    _postOnGapMs = ms;
+  }
 
   void begin() {
     _irsend.begin();
@@ -102,7 +109,7 @@ private:
     _irsend.sendNEC(necCode, IR_NEC_BITS, IR_NEC_REPEATS);
     // CRITICAL: Capture timestamp AFTER sendNEC() (~67.5ms) completes!
     _lastSendEndMs = millis();
-    _requiredGapMs = (keyIdx == KEY_ON) ? IR_POST_ON_GAP_MS : IR_GUARD_GAP_MS;
+    _requiredGapMs = (keyIdx == KEY_ON) ? _postOnGapMs : IR_GUARD_GAP_MS;
     _hasSentOnce   = true;
   }
 
@@ -113,6 +120,7 @@ private:
   uint8_t _count;
   unsigned long _lastSendEndMs;
   unsigned long _requiredGapMs;
+  unsigned long _postOnGapMs;
   bool _hasSentOnce;
 };
 

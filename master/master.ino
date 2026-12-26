@@ -116,6 +116,10 @@ static void handleGetState() {
 
   const StageConfig& cfg = showEngine.getConfig();
   doc["autoOnBeforeColor"] = cfg.autoOnBeforeColor;
+  doc["wakeDelayMs"]       = cfg.wakeDelayMs;
+  doc["dimSteps"]          = cfg.dimSteps;
+  doc["stepDelayMs"]       = cfg.stepDelayMs;
+  doc["preDimBeforeOff"]   = cfg.preDimBeforeOff;
 
   JsonObject mapping = SL_ADD_OBJECT(doc, "mapping");
   mapping["right"]  = cfg.slotToBoard[SLOT_RIGHT];
@@ -150,6 +154,7 @@ static void handleGetState() {
     obj["colorKey"] = st.colorKey;
     obj["modeKey"]  = st.modeKey;
     obj["lastKey"]  = st.lastKey;
+    obj["dimLevel"] = st.dimLevel;
   }
 
   String out;
@@ -190,10 +195,11 @@ static void handleGetCues() {
   for (uint16_t i = 0; i < count; i++) {
     const ShowCue& c = showEngine.getCue(i);
     JsonObject obj = SL_ARRAY_ADD_OBJ(arr);
-    obj["timeMs"] = c.timeMs;
-    obj["mask"]   = c.mask;
-    obj["keyIdx"] = c.keyIdx;
-    obj["label"]  = c.label;
+    obj["timeMs"]     = c.timeMs;
+    obj["mask"]       = c.mask;
+    obj["keyIdx"]     = c.keyIdx;
+    obj["transition"] = c.transition;
+    obj["label"]      = c.label;
   }
 
   String out;
@@ -234,6 +240,8 @@ static void handlePostCues() {
     c.mask   = static_cast<uint8_t>((obj["mask"] | 0) & 0x07);
     const int key = obj["keyIdx"] | KEY_WHITE;
     c.keyIdx = (key >= 0 && key < KEY_COUNT) ? static_cast<uint8_t>(key) : static_cast<uint8_t>(KEY_WHITE);
+    const int trans = obj["transition"] | 0;
+    c.transition = (trans >= 0 && trans <= TRANS_DIP_DIM) ? static_cast<uint8_t>(trans) : static_cast<uint8_t>(TRANS_INSTANT);
     const char* lbl = obj["label"] | "";
     ShowEngine::copyUtf8Safe(c.label, CUE_LABEL_BYTES, lbl);
 
@@ -326,6 +334,10 @@ static void handlePostConfig() {
     current.boardFamily[2]
   };
   bool autoOn = current.autoOnBeforeColor;
+  uint16_t wakeDelayMs = current.wakeDelayMs;
+  uint8_t dimSteps = current.dimSteps;
+  uint16_t stepDelayMs = current.stepDelayMs;
+  int8_t preDimBeforeOff = current.preDimBeforeOff ? 1 : 0;
 
   if (!doc["mapping"].isNull()) {
     JsonObject m = doc["mapping"].as<JsonObject>();
@@ -344,8 +356,20 @@ static void handlePostConfig() {
   if (!doc["autoOnBeforeColor"].isNull()) {
     autoOn = doc["autoOnBeforeColor"].as<bool>();
   }
+  if (!doc["wakeDelayMs"].isNull()) {
+    wakeDelayMs = doc["wakeDelayMs"].as<uint16_t>();
+  }
+  if (!doc["dimSteps"].isNull()) {
+    dimSteps = doc["dimSteps"].as<uint8_t>();
+  }
+  if (!doc["stepDelayMs"].isNull()) {
+    stepDelayMs = doc["stepDelayMs"].as<uint16_t>();
+  }
+  if (!doc["preDimBeforeOff"].isNull()) {
+    preDimBeforeOff = doc["preDimBeforeOff"].as<bool>() ? 1 : 0;
+  }
 
-  if (!showEngine.updateConfig(slotToBoard, families, autoOn)) {
+  if (!showEngine.updateConfig(slotToBoard, families, autoOn, wakeDelayMs, dimSteps, stepDelayMs, preDimBeforeOff)) {
     sendErrorJson(400, "Invalid stage mapping (must assign boards 1, 2, 3 uniquely)");
     return;
   }

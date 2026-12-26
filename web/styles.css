@@ -345,7 +345,7 @@ body {
 
 .curtain-card.is-on .curtain-screen {
   background-color: var(--curtain-color);
-  opacity: 0.92;
+  opacity: var(--curtain-dim-opacity, 0.92);
   background-image:
     repeating-linear-gradient(
       90deg,
@@ -1105,7 +1105,9 @@ body {
 
 .num-group input,
 #cue-label,
-.mapping-row select {
+#cue-transition,
+.mapping-row select,
+.trans-settings-grid input {
   min-block-size: 42px;
   padding: 0.45rem 0.7rem;
   border-radius: var(--radius-sm);
@@ -1114,6 +1116,29 @@ body {
   color: var(--text-primary);
   font: inherit;
   font-size: 0.92rem;
+}
+
+.trans-settings-grid {
+  margin-block-start: 0.85rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.75rem;
+}
+
+.cue-trans-badge {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 0.1rem 0.46rem;
+  border-radius: 999px;
+  background: var(--accent-cyan-soft);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+}
+
+.cue-trans-badge.is-dip {
+  background: var(--accent-gold-soft);
+  border-color: rgba(245, 185, 66, 0.5);
+  color: #fde68a;
 }
 
 .num-group input {
