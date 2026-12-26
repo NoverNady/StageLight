@@ -1,6 +1,6 @@
 {
   "version": "1.2.0",
-  "notes": "تحسينات واجهة العرض وسرعة الاستجابة",
+  "notes": "Add automated GitHub Actions OTA Release pipeline",
   "master": {
     "version": "1.2.0",
     "url": "https://github.com/NoverNady/StageLight/releases/download/v1.2.0/master.bin"
