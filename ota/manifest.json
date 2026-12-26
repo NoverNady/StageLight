@@ -1,6 +1,6 @@
 {
   "version": "1.2.0",
-  "notes": "Add automated GitHub Actions OTA Release pipeline",
+  "notes": "Fix OTA Wi-Fi config save, STA connection reliability, and add 2.4GHz Wi-Fi scanner",
   "master": {
     "version": "1.2.0",
     "url": "https://github.com/NoverNady/StageLight/releases/download/v1.2.0/master.bin"
