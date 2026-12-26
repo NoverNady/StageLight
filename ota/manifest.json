@@ -1,12 +1,12 @@
 {
-  "version": "1.2.0",
-  "notes": "Fix JS syntax error in bundled web_ui.h caused by regex in build_ui.py",
+  "version": "1.3.0",
+  "notes": "v1.3.0: Add non-blocking lighting transitions (Glide, Dip-to-Dim, Soft Fade-Out) and Red wake-up flash mitigation",
   "master": {
-    "version": "1.2.0",
-    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.2.0/master.bin"
+    "version": "1.3.0",
+    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.3.0/master.bin"
   },
   "slave": {
-    "version": "1.2.0",
-    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.2.0/slave.bin"
+    "version": "1.3.0",
+    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.3.0/slave.bin"
   }
 }
