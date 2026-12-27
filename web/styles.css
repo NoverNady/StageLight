@@ -622,34 +622,28 @@ body {
 }
 
 .tablist {
-  display: flex;
-  gap: 0.25rem;
-  overflow-x: auto;
-  scrollbar-width: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.2rem;
   border-block-end: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   border-radius: var(--radius-md) var(--radius-md) 0 0;
-  padding-inline: 0.4rem;
-}
-
-.tablist::-webkit-scrollbar {
-  display: none;
+  padding-inline: 0.25rem;
 }
 
 .tablist [role="tab"] {
   position: relative;
-  flex: 1 0 auto;
   min-block-size: 48px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.48rem;
-  padding: 0.75rem 1rem;
+  gap: 0.42rem;
+  padding: 0.65rem 0.5rem;
   border: 0;
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: 0.92rem;
+  font-size: 0.88rem;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -1024,15 +1018,149 @@ body {
   block-size: 1.05rem;
 }
 
-.rehearsal-bar {
-  margin-block-start: 0.85rem;
-  padding-block-start: 0.85rem;
+.rehearsal-details {
+  margin-block-start: 0.75rem;
+  padding-block-start: 0.65rem;
   border-block-start: 1px solid var(--border-subtle);
+}
+
+.rehearsal-summary {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.rehearsal-summary::-webkit-details-marker {
+  display: none;
+}
+
+.rehearsal-summary::after {
+  content: "▾";
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.rehearsal-details[open] .rehearsal-summary::after {
+  transform: rotate(180deg);
+}
+
+.rehearsal-bar {
+  margin-block-start: 0.65rem;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
   gap: 0.65rem;
   flex-wrap: wrap;
+}
+
+/* Collapsible Cards & Dropdown More Menu */
+.collapsible-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.collapsible-summary {
+  padding: 0.9rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  font-weight: 800;
+  font-size: 0.96rem;
+}
+
+.collapsible-summary::-webkit-details-marker {
+  display: none;
+}
+
+.collapsible-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.plus-badge {
+  inline-size: 1.45rem;
+  block-size: 1.45rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-gold-soft);
+  border: 1px solid rgba(245, 185, 66, 0.55);
+  color: var(--accent-gold);
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.collapsible-body {
+  padding: 0 1rem 1rem;
+  border-block-start: 1px solid var(--border-subtle);
+  padding-block-start: 0.9rem;
+}
+
+.more-menu {
+  position: relative;
+}
+
+.more-menu summary {
+  list-style: none;
+}
+
+.more-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.more-menu-panel {
+  position: absolute;
+  inset-block-start: calc(100% + 0.35rem);
+  inset-inline-end: 0;
+  z-index: 30;
+  min-inline-size: 190px;
+  padding: 0.35rem;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.menu-item-btn {
+  inline-size: 100%;
+  min-block-size: 40px;
+  padding: 0.45rem 0.75rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-align: start;
+  cursor: pointer;
+}
+
+.menu-item-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.menu-item-danger {
+  color: #fca5a5;
+}
+
+.menu-item-danger:hover {
+  background: var(--accent-red-soft);
 }
 
 .rehearsal-label {
@@ -1960,37 +2088,185 @@ body {
  * Responsive & Touch Adjustments
  * ============================================================================ */
 @media (max-width: 680px) {
+  .header-inner {
+    padding: 0.5rem 0.75rem;
+  }
+
+  .brand-subtitle {
+    display: none;
+  }
+
+  .brand-title {
+    font-size: 0.98rem;
+  }
+
+  .brand-icon {
+    inline-size: 2rem;
+    block-size: 2rem;
+  }
+
+  .status-pill {
+    padding: 0.26rem 0.58rem;
+    font-size: 0.72rem;
+  }
+
+  .app-main {
+    padding: 0.65rem 0.75rem;
+    gap: 0.75rem;
+  }
+
+  .theater-frame {
+    padding: 0.6rem 0.55rem 0.7rem;
+    border-radius: 16px;
+  }
+
+  .stage-rig {
+    margin-block-end: 0.45rem;
+  }
+
   .curtains-grid {
-    grid-template-columns: 1fr 1.32fr 1fr;
-    gap: 0.42rem;
+    grid-template-columns: 1fr 1.28fr 1fr;
+    gap: 0.36rem;
   }
 
   .curtain-card {
-    min-block-size: 132px;
-    padding: 0.52rem 0.4rem;
+    min-block-size: 112px;
+    padding: 0.42rem 0.32rem;
+    border-radius: 11px;
   }
 
   .curtain-center {
-    min-block-size: 144px;
+    min-block-size: 120px;
+  }
+
+  .curtain-center-info {
+    margin-block: 0.3rem;
+    gap: 0.22rem;
   }
 
   .curtain-name {
-    font-size: 0.82rem;
+    font-size: 0.78rem;
+  }
+
+  .curtain-state-badge {
+    font-size: 0.7rem;
+    padding: 0.14rem 0.45rem;
   }
 
   .curtain-top {
-    font-size: 0.65rem;
+    font-size: 0.62rem;
+  }
+
+  .curtain-online .online-label {
+    display: none;
+  }
+
+  .curtain-select-indicator {
+    font-size: 0.64rem;
+    padding: 0.08rem 0.42rem;
+  }
+
+  .stage-toolbar {
+    margin-block-start: 0.55rem;
+    gap: 0.42rem;
+  }
+
+  .chip-group {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.35rem;
+  }
+
+  .chip-btn {
+    padding: 0.35rem 0.4rem;
+    font-size: 0.78rem;
+    min-block-size: 38px;
+  }
+
+  .btn-blackout {
+    inline-size: 100%;
+    justify-content: center;
+    min-block-size: 40px;
+    font-size: 0.84rem;
+  }
+
+  .tablist [role="tab"] {
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.5rem 0.2rem;
+    font-size: 0.74rem;
+    min-block-size: 54px;
+  }
+
+  .panel-inner {
+    padding-block-start: 0.7rem;
+    gap: 0.75rem;
+  }
+
+  .card {
+    padding: 0.8rem;
+  }
+
+  .ir-keypad {
+    gap: 0.42rem;
+  }
+
+  .ir-key-btn {
+    min-block-size: 50px;
+    font-size: 0.78rem;
+    border-radius: 10px;
+  }
+
+  .ir-key-btn .ir-key-sub {
+    display: none;
+  }
+
+  .playback-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+
+  .clock-block {
+    justify-content: space-between;
+  }
+
+  .playback-controls {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.4rem;
+  }
+
+  .playback-controls .btn {
+    padding: 0.5rem 0.4rem;
+    font-size: 0.8rem;
   }
 
   .cue-item {
     grid-template-columns: auto auto 1fr;
+    padding: 0.58rem 0.65rem;
+    gap: 0.5rem;
   }
 
   .cue-row-actions {
     grid-column: 1 / -1;
-    justify-content: flex-end;
-    padding-block-start: 0.35rem;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.3rem;
+    padding-block-start: 0.42rem;
     border-block-start: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .cue-row-actions .icon-btn {
+    text-align: center;
+    padding: 0.25rem 0.2rem;
+    font-size: 0.74rem;
+  }
+
+  .ota-boards-grid {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
   }
 }
 

@@ -889,6 +889,7 @@
     seekSec:          document.getElementById('seek-sec'),
     btnSeekGo:        document.getElementById('btn-seek-go'),
 
+    cueFormDetails:   document.getElementById('cue-form-details'),
     cueFormTitle:     document.getElementById('cue-form-title'),
     cueFormTarget:    document.getElementById('cue-form-target-badge'),
     cueForm:          document.getElementById('cue-form'),
@@ -905,6 +906,7 @@
     cueCountBadge:    document.getElementById('cue-count-badge'),
     unsavedBadge:     document.getElementById('unsaved-badge'),
     btnSaveCues:      document.getElementById('btn-save-cues'),
+    timelineMoreMenu: document.getElementById('timeline-more-menu'),
     btnLoadTestShow:  document.getElementById('btn-load-test-show'),
     btnExportJson:    document.getElementById('btn-export-json'),
     btnImportJson:    document.getElementById('btn-import-json'),
@@ -1073,13 +1075,13 @@
     dom.connBadge.classList.remove('status-connecting', 'status-online', 'status-mock', 'status-offline');
     if (IS_MOCK_MODE) {
       dom.connBadge.classList.add('status-mock');
-      dom.connText.textContent = 'وضع المحاكاة (Mock Mode)';
+      dom.connText.textContent = 'محاكاة';
     } else if (appState.connected) {
       dom.connBadge.classList.add('status-online');
-      dom.connText.textContent = 'متصل بالماستر (192.168.4.1)';
+      dom.connText.textContent = 'متصل';
     } else {
       dom.connBadge.classList.add('status-offline');
-      dom.connText.textContent = 'انقطع الاتصال بالماستر';
+      dom.connText.textContent = 'غير متصل';
     }
   }
 
@@ -1371,14 +1373,14 @@
       const btnTest = document.createElement('button');
       btnTest.type = 'button';
       btnTest.className = 'icon-btn';
-      btnTest.textContent = 'جرّب الآن';
+      btnTest.textContent = 'جرّب';
       btnTest.setAttribute('aria-label', `جرّب الأمر عند ${formatTimeMs(cue.timeMs)}`);
       btnTest.addEventListener('click', () => testCue(cue));
 
       const btnSeek = document.createElement('button');
       btnSeek.type = 'button';
       btnSeek.className = 'icon-btn';
-      btnSeek.textContent = 'ابدأ من هنا';
+      btnSeek.textContent = 'ابدأ';
       btnSeek.setAttribute('aria-label', `ابدأ العرض من ${formatTimeMs(cue.timeMs)}`);
       btnSeek.addEventListener('click', () => seekToCue(cue.timeMs));
 
@@ -1424,6 +1426,7 @@
     dom.cueFormTitle.textContent = `تعديل الأمر (${formatTimeMs(cue.timeMs)})`;
     dom.btnCueSubmit.querySelector('span').textContent = 'حفظ التعديل';
     dom.btnCueCancel.hidden = false;
+    if (dom.cueFormDetails) dom.cueFormDetails.open = true;
     dom.cueForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
@@ -2254,9 +2257,18 @@
     dom.cueForm.addEventListener('submit', handleCueFormSubmit);
     dom.btnCueCancel.addEventListener('click', resetCueForm);
     dom.btnSaveCues.addEventListener('click', () => saveCuesToDevice(false));
-    dom.btnLoadTestShow.addEventListener('click', loadTestShow);
-    dom.btnExportJson.addEventListener('click', exportCuesJson);
-    dom.btnImportJson.addEventListener('click', () => dom.importFileInput.click());
+    dom.btnLoadTestShow.addEventListener('click', () => {
+      if (dom.timelineMoreMenu) dom.timelineMoreMenu.open = false;
+      loadTestShow();
+    });
+    dom.btnExportJson.addEventListener('click', () => {
+      if (dom.timelineMoreMenu) dom.timelineMoreMenu.open = false;
+      exportCuesJson();
+    });
+    dom.btnImportJson.addEventListener('click', () => {
+      if (dom.timelineMoreMenu) dom.timelineMoreMenu.open = false;
+      dom.importFileInput.click();
+    });
     dom.importFileInput.addEventListener('change', (e) => {
       importCuesJson(e.target.files[0]);
       e.target.value = '';
@@ -2264,6 +2276,7 @@
 
     // Native <dialog> confirmation (shared by Clear All & OTA actions)
     dom.btnClearCues.addEventListener('click', () => {
+      if (dom.timelineMoreMenu) dom.timelineMoreMenu.open = false;
       if (appState.cues.length === 0) return;
       openConfirmDialog(
         'تأكيد المسح',

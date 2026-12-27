@@ -40,7 +40,7 @@
     <!-- ==================== INTERACTIVE 3-CURTAIN STAGE ==================== -->
     <section class="stage-section" aria-labelledby="stage-heading">
       <div class="stage-header">
-        <h2 id="stage-heading" class="section-label">المسرح التفاعلي (اضغط على الستارة لتحديدها)</h2>
+        <h2 id="stage-heading" class="section-label">المسرح التفاعلي</h2>
         <span id="selected-summary" class="selected-summary">المحدد: الكل</span>
       </div>
 
@@ -125,16 +125,16 @@
       <!-- Quick Selection & Emergency Blackout Bar -->
       <div class="stage-toolbar">
         <div class="chip-group">
-          <button type="button" id="btn-select-all" class="chip-btn">تحديد الكل</button>
-          <button type="button" id="btn-select-none" class="chip-btn">إلغاء التحديد</button>
-          <button type="button" id="btn-quick-on" class="chip-btn chip-on">تشغيل المحدد</button>
+          <button type="button" id="btn-select-all" class="chip-btn">الكل</button>
+          <button type="button" id="btn-select-none" class="chip-btn">إلغاء</button>
+          <button type="button" id="btn-quick-on" class="chip-btn chip-on">تشغيل</button>
         </div>
         <button type="button" id="btn-blackout" class="btn-blackout">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
             <line x1="12" y1="2" x2="12" y2="12"/>
           </svg>
-          <span>إطفاء الكل (Blackout)</span>
+          <span>إطفاء الكل</span>
         </button>
       </div>
     </section>
@@ -147,7 +147,7 @@
             <circle cx="12" cy="12" r="4"/>
             <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
           </svg>
-          <span>التحكم المباشر</span>
+          <span>مباشر</span>
         </button>
 
         <button type="button" role="tab" id="tab-timeline" aria-selected="false" tabindex="-1">
@@ -155,7 +155,7 @@
             <circle cx="12" cy="12" r="9"/>
             <polyline points="12 7 12 12 15.5 14"/>
           </svg>
-          <span>جدولة العرض التلقائي</span>
+          <span>العرض</span>
         </button>
 
         <button type="button" role="tab" id="tab-settings" aria-selected="false" tabindex="-1">
@@ -163,7 +163,7 @@
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
-          <span>الإعدادات</span>
+          <span>إعدادات</span>
         </button>
 
         <button type="button" role="tab" id="tab-ota" aria-selected="false" tabindex="-1">
@@ -172,7 +172,7 @@
             <polyline points="17 8 12 3 7 8"/>
             <line x1="12" y1="3" x2="12" y2="15"/>
           </svg>
-          <span>التحديثات (OTA)</span>
+          <span>تحديثات</span>
           <span id="ota-update-dot" class="tab-notify-dot" hidden aria-label="يتوفر تحديث جديد"></span>
         </button>
       </div>
@@ -233,28 +233,33 @@
                 </div>
               </div>
 
-              <!-- Quick Rehearsal Seek -->
-              <div class="rehearsal-bar">
-                <span class="rehearsal-label">بروفة سريعة من وقت محدد:</span>
-                <div class="rehearsal-inputs">
-                  <label class="visually-hidden" for="seek-min">دقيقة البداية</label>
-                  <input id="seek-min" type="number" min="0" max="99" value="0" inputmode="numeric" aria-label="دقيقة البداية">
-                  <span aria-hidden="true">:</span>
-                  <label class="visually-hidden" for="seek-sec">ثانية البداية</label>
-                  <input id="seek-sec" type="number" min="0" max="59" value="0" inputmode="numeric" aria-label="ثانية البداية">
-                  <button type="button" id="btn-seek-go" class="btn btn-secondary btn-sm">ابدأ من هذا الوقت</button>
+              <!-- Quick Rehearsal Seek (Collapsible to reduce mobile clutter) -->
+              <details class="rehearsal-details">
+                <summary class="rehearsal-summary">بروفة سريعة من وقت محدد</summary>
+                <div class="rehearsal-bar">
+                  <div class="rehearsal-inputs">
+                    <label class="visually-hidden" for="seek-min">دقيقة البداية</label>
+                    <input id="seek-min" type="number" min="0" max="99" value="0" inputmode="numeric" aria-label="دقيقة البداية">
+                    <span aria-hidden="true">:</span>
+                    <label class="visually-hidden" for="seek-sec">ثانية البداية</label>
+                    <input id="seek-sec" type="number" min="0" max="59" value="0" inputmode="numeric" aria-label="ثانية البداية">
+                    <button type="button" id="btn-seek-go" class="btn btn-secondary btn-sm">ابدأ من هذا الوقت</button>
+                  </div>
                 </div>
-              </div>
+              </details>
             </div>
 
-            <!-- Add / Edit Cue Form -->
-            <div class="card">
-              <div class="card-head">
-                <h2 id="cue-form-title">إضافة أمر مجدول</h2>
+            <!-- Add / Edit Cue Form (Collapsible card so timeline stays front-and-center on mobile) -->
+            <details id="cue-form-details" class="card collapsible-card">
+              <summary class="collapsible-summary">
+                <span class="collapsible-title">
+                  <span class="plus-badge" aria-hidden="true">+</span>
+                  <span id="cue-form-title">إضافة أمر مجدول</span>
+                </span>
                 <span id="cue-form-target-badge" class="badge-soft">الهدف: الكل</span>
-              </div>
+              </summary>
 
-              <form id="cue-form" class="cue-form" novalidate>
+              <form id="cue-form" class="cue-form collapsible-body" novalidate>
                 <div class="form-row-grid">
                   <!-- Time MM:SS -->
                   <div class="form-field">
@@ -322,7 +327,7 @@
                   <button type="button" id="btn-cue-cancel" class="btn btn-secondary" hidden>إلغاء التعديل</button>
                 </div>
               </form>
-            </div>
+            </details>
 
             <!-- Cue List & Save/Backup -->
             <div class="card">
@@ -330,7 +335,7 @@
                 <div class="title-with-meta">
                   <h2>جدول أوامر العرض</h2>
                   <span id="cue-count-badge" class="badge-soft">0 / 100</span>
-                  <span id="unsaved-badge" class="badge-warn" hidden>غير محفوظ على الجهاز</span>
+                  <span id="unsaved-badge" class="badge-warn" hidden>غير محفوظ</span>
                 </div>
 
                 <div class="backup-actions">
@@ -340,12 +345,17 @@
                       <polyline points="17 21 17 13 7 13 7 21"/>
                       <polyline points="7 3 7 8 15 8"/>
                     </svg>
-                    <span>حفظ على الجهاز</span>
+                    <span>حفظ</span>
                   </button>
-                  <button type="button" id="btn-load-test-show" class="btn btn-secondary btn-sm">تحميل عرض الاختبار</button>
-                  <button type="button" id="btn-export-json" class="btn btn-secondary btn-sm">تصدير JSON</button>
-                  <button type="button" id="btn-import-json" class="btn btn-secondary btn-sm">استيراد JSON</button>
-                  <button type="button" id="btn-clear-cues" class="btn btn-danger-outline btn-sm">مسح الكل</button>
+                  <details id="timeline-more-menu" class="more-menu">
+                    <summary class="btn btn-secondary btn-sm">⋯ أدوات</summary>
+                    <div class="more-menu-panel">
+                      <button type="button" id="btn-load-test-show" class="menu-item-btn">تحميل عرض الاختبار</button>
+                      <button type="button" id="btn-export-json" class="menu-item-btn">تصدير ملف JSON</button>
+                      <button type="button" id="btn-import-json" class="menu-item-btn">استيراد ملف JSON</button>
+                      <button type="button" id="btn-clear-cues" class="menu-item-btn menu-item-danger">مسح جميع الأوامر</button>
+                    </div>
+                  </details>
                   <input type="file" id="import-file-input" accept="application/json,.json" hidden>
                 </div>
               </div>
@@ -423,40 +433,40 @@
                 <div id="boards-config-list" class="boards-list"></div>
               </div>
 
-              <!-- Transition & Red Wake-Up Flash Mitigation Settings -->
-              <div class="card">
-                <div class="card-head">
-                  <div>
-                    <h2>إعدادات التدرج وتفادي ومضة الأحمر</h2>
-                    <p class="muted-text">ضبط سرعة التدرج الناعم وتقليل ومضة اللون الأحمر عند الاستيقاظ من الإطفاء.</p>
-                  </div>
-                </div>
+              <!-- Transition & Red Wake-Up Flash Mitigation Settings (Collapsible) -->
+              <details class="card collapsible-card">
+                <summary class="collapsible-summary">
+                  <span class="collapsible-title">إعدادات التدرج وتفادي ومضة الأحمر</span>
+                  <span class="badge-soft">متقدم</span>
+                </summary>
 
-                <div class="setting-toggle-box" style="margin-block-start: 0; padding-block-start: 0; border-block-start: 0;">
-                  <label class="switch-row" for="cfg-pre-dim">
-                    <input type="checkbox" id="cfg-pre-dim" checked>
-                    <span>
-                      <strong>تفعيل التعتيم قبل الإطفاء</strong>
-                      <small>يخفّض السطوع تدريجياً قبل إرسال أمر OFF ليعطي إطفاءً ناعماً ويقلّل ومضة التشغيل التالية.</small>
-                    </span>
-                  </label>
-                </div>
+                <div class="collapsible-body">
+                  <div class="setting-toggle-box" style="margin-block-start: 0; padding-block-start: 0; border-block-start: 0;">
+                    <label class="switch-row" for="cfg-pre-dim">
+                      <input type="checkbox" id="cfg-pre-dim" checked>
+                      <span>
+                        <strong>تفعيل التعتيم قبل الإطفاء</strong>
+                        <small>يخفّض السطوع تدريجياً قبل OFF لإطفاء ناعم وتقليل ومضة التشغيل التالية.</small>
+                      </span>
+                    </label>
+                  </div>
 
-                <div class="trans-settings-grid">
-                  <div class="form-field">
-                    <label for="cfg-dim-steps" class="field-label">عدد درجات السطوع (2–6)</label>
-                    <input id="cfg-dim-steps" type="number" min="2" max="6" value="4" inputmode="numeric">
-                  </div>
-                  <div class="form-field">
-                    <label for="cfg-step-delay" class="field-label">سرعة خطوات التدرج (ms)</label>
-                    <input id="cfg-step-delay" type="number" min="160" max="600" step="10" value="220" inputmode="numeric">
-                  </div>
-                  <div class="form-field">
-                    <label for="cfg-wake-delay" class="field-label">زمن الانتظار بعد التشغيل ON (ms)</label>
-                    <input id="cfg-wake-delay" type="number" min="80" max="350" step="10" value="140" inputmode="numeric">
+                  <div class="trans-settings-grid">
+                    <div class="form-field">
+                      <label for="cfg-dim-steps" class="field-label">درجات السطوع (2–6)</label>
+                      <input id="cfg-dim-steps" type="number" min="2" max="6" value="4" inputmode="numeric">
+                    </div>
+                    <div class="form-field">
+                      <label for="cfg-step-delay" class="field-label">سرعة التدرج (ms)</label>
+                      <input id="cfg-step-delay" type="number" min="160" max="600" step="10" value="220" inputmode="numeric">
+                    </div>
+                    <div class="form-field">
+                      <label for="cfg-wake-delay" class="field-label">انتظار بعد ON (ms)</label>
+                      <input id="cfg-wake-delay" type="number" min="80" max="350" step="10" value="140" inputmode="numeric">
+                    </div>
                   </div>
                 </div>
-              </div>
+              </details>
 
               <div class="settings-save-bar">
                 <button type="submit" id="btn-save-config" class="btn btn-primary btn-lg">حفظ الإعدادات على الجهاز</button>
