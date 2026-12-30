@@ -106,8 +106,11 @@ static unsigned long irLastSendEndMs = 0;
 static unsigned long irRequiredGapMs = IR_GUARD_GAP_MS;
 static bool          irHasSentOnce   = false;
 
-// Heartbeat & Wi-Fi reconnection tracking
+// Heartbeat, Master dead-link watchdog & Wi-Fi reconnection tracking
+static const unsigned long MASTER_SILENCE_TIMEOUT_MS = 10000UL;
+static const unsigned long WIFI_RECONNECT_RETRY_MS   = 6000UL;
 static unsigned long lastHbMs         = 0;
+static unsigned long lastMasterRxMs   = 0;
 static bool          wasConnected     = false;
 static unsigned long lastReconnectTry = 0;
 
@@ -179,6 +182,7 @@ static void loadOrInitSlaveConfig() {
 static void transmitIrNow(uint32_t code, uint8_t keyIdx) {
   // Single clean NEC frame (0 repeats) to eliminate floodlight flicker
   irsend.sendNEC(code, IR_NEC_BITS, IR_NEC_REPEATS);
+  digitalWrite(SLAVE_IR_PIN, LOW); // Guarantee IR LED stays strictly OFF after frame
   // CRITICAL: Measure cooldown AFTER sendNEC() (~67.5ms) completes!
   irLastSendEndMs = millis();
   irRequiredGapMs = (keyIdx == KEY_ON) ? IR_POST_ON_GAP_MS : IR_GUARD_GAP_MS;
@@ -418,6 +422,12 @@ static void handleIncomingUdp() {
     int len = udp.read(buf, sizeof(buf) - 1);
     if (len > 0) {
       buf[len] = '\0';
+      lastMasterRxMs = millis(); // Master is alive and reachable
+
+      if (strncmp(buf, "HBOK", 4) == 0) {
+        packetSize = udp.parsePacket();
+        continue;
+      }
 
       uint32_t seq = 0;
       uint8_t mask = 0;
@@ -471,11 +481,34 @@ static void handleIncomingUdp() {
   }
 }
 
+static void forceCleanWifiReconnect(const char* reason) {
+  Serial.printf("[Slave #%u] Reconnecting Wi-Fi (%s)...\n",
+                static_cast<unsigned int>(slaveId), reason);
+  wasConnected  = false;
+  hasLastCmdSeq = false;
+  hasLastOtaSeq = false;
+  udp.stop();
+  WiFi.disconnect(false);
+  delay(50);
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleepMode(WIFI_NONE_SLEEP);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(STAGELIGHT_AP_SSID, STAGELIGHT_AP_PASS);
+  const unsigned long now = millis();
+  lastReconnectTry = now;
+  lastMasterRxMs   = now;
+}
+
 static void maintainWiFi() {
   const bool connected = (WiFi.status() == WL_CONNECTED);
+  const unsigned long now = millis();
 
   if (connected && !wasConnected) {
-    wasConnected = true;
+    wasConnected   = true;
+    hasLastCmdSeq  = false;
+    hasLastOtaSeq  = false;
+    lastMasterRxMs = now;
+    udp.stop();
     udp.begin(STAGELIGHT_UDP_PORT);
     Serial.printf("[SLAVE id=%u fam=%s] Connected to %s, IP=%s (FW %s)\n",
                   static_cast<unsigned int>(slaveId),
@@ -484,16 +517,23 @@ static void maintainWiFi() {
                   WiFi.localIP().toString().c_str(),
                   SLAVE_FW_VERSION);
     sendHeartbeat();
+  } else if (connected && wasConnected) {
+    // Watchdog: if Master was power-cycled, ESP8266 may stay stuck on a stale
+    // association without seeing Deauth. Force clean re-scan if silent > 10s!
+    if ((now - lastMasterRxMs) >= MASTER_SILENCE_TIMEOUT_MS) {
+      forceCleanWifiReconnect("Master silent >10s");
+    }
   } else if (!connected) {
     if (wasConnected) {
-      wasConnected = false;
-      Serial.printf("[Slave #%u] Wi-Fi disconnected, reconnecting...\n",
+      wasConnected  = false;
+      hasLastCmdSeq = false;
+      hasLastOtaSeq = false;
+      udp.stop();
+      Serial.printf("[Slave #%u] Wi-Fi disconnected, waiting to reconnect...\n",
                     static_cast<unsigned int>(slaveId));
     }
-    const unsigned long now = millis();
-    if (now - lastReconnectTry >= 5000UL) {
-      lastReconnectTry = now;
-      WiFi.reconnect();
+    if ((now - lastReconnectTry) >= WIFI_RECONNECT_RETRY_MS) {
+      forceCleanWifiReconnect("AP retry");
     }
   }
 }
@@ -552,6 +592,8 @@ void setup() {
                 irFamilyToStr(activeFamily));
   Serial.println("[StageLight] Serial helpers: 'SETID 2', 'SETID 3', 'SETFAM FF', 'SETFAM F7', 'ID'.");
 
+  pinMode(SLAVE_IR_PIN, OUTPUT);
+  digitalWrite(SLAVE_IR_PIN, LOW);
   irsend.begin();
 
   // Disable Wi-Fi sleep for instant UDP packet reception
@@ -559,7 +601,9 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(STAGELIGHT_AP_SSID, STAGELIGHT_AP_PASS, STAGELIGHT_AP_CHANNEL);
+  WiFi.begin(STAGELIGHT_AP_SSID, STAGELIGHT_AP_PASS);
+  lastReconnectTry = millis();
+  lastMasterRxMs   = millis();
 }
 
 void loop() {

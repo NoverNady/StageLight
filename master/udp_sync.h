@@ -116,6 +116,9 @@ public:
         setBoardOtaStatus(boardId, "DONE", "تم التحديث وإعادة الاتصال");
       }
 
+      // Acknowledge heartbeat so Slave's dead-link watchdog knows Master is alive
+      sendUdpPacket(remoteIp, "HBOK");
+
       // Self-healing remote family sync:
       // Compare slave's reported family on EVERY heartbeat against expected config.
       // Re-push CFG immediately whenever missing (-1) or mismatched, or on reconnect.
