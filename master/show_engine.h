@@ -20,14 +20,27 @@ enum PlaybackState : uint8_t {
   PLAYBACK_PAUSED  = 2
 };
 
-// Keep exact 72-byte layout (transition uses previous reserved[0], so old NVS cues default to 0 = instant)
+// Legacy 72-byte v1.3 struct kept ONLY for seamless NVS migration on first boot
+struct ShowCueV1 {
+  uint32_t timeMs;
+  uint8_t  mask;
+  uint8_t  keyIdx;
+  uint8_t  transition;
+  uint8_t  reserved;
+  char     label[CUE_LABEL_BYTES];
+};
+
+// Compact v1.4 cue struct (84 bytes, zero dynamic allocation)
 struct ShowCue {
   uint32_t timeMs;
-  uint8_t mask;               // Stage slot mask: bit0=Right, bit1=Center, bit2=Left
-  uint8_t keyIdx;             // 0..23
-  uint8_t transition;         // 0=instant, 1=glide, 2=dip_dim
-  uint8_t reserved;
-  char label[CUE_LABEL_BYTES];
+  uint8_t  mask;                         // Stage slot mask: bit0=Right, bit1=Center, bit2=Left
+  uint8_t  keyIdx;                       // 0..23 or KEY_CUSTOM_CYCLE (250)
+  uint8_t  transition;                   // 0=instant, 1=glide, 2=dip_dim
+  int8_t   modeSpeedSteps;               // -4..+4 (0=default; for FLASH/STROBE/FADE/SMOOTH)
+  uint8_t  cycleCount;                   // 0 for normal cues, 2..8 for KEY_CUSTOM_CYCLE
+  uint8_t  cycleColors[MAX_CYCLE_COLORS];
+  uint16_t cycleIntervalMs;              // 220..10000 (default 500)
+  char     label[CUE_LABEL_BYTES];
 };
 
 struct CurtainState {
@@ -62,8 +75,18 @@ struct CurtainTransition {
   bool active;
 };
 
-// Non-blocking onboard show timeline engine, per-curtain transition runner,
-// stage state tracker, board identify blinker, and ESP32 NVS Flash persistence.
+struct CurtainCycle {
+  uint8_t  colors[MAX_CYCLE_COLORS];
+  uint8_t  count;
+  uint8_t  index;
+  uint16_t intervalMs;
+  unsigned long nextTickAtMs;
+  uint32_t cueTimeMs;
+  bool     active;
+};
+
+// Non-blocking onboard show timeline engine, per-curtain transition & custom
+// color cycle runner, stage state tracker, and ESP32 NVS Flash persistence.
 class ShowEngine {
 public:
   ShowEngine(IrController& ir, UdpSyncManager& udp)
@@ -90,7 +113,7 @@ public:
     _config.stepDelayMs       = 220;
     _config.preDimBeforeOff   = true;
 
-    cancelAllTransitions();
+    cancelAllEffects();
     resetCurtainStates();
   }
 
@@ -101,7 +124,7 @@ public:
     _ir.setPostOnGapMs(_config.wakeDelayMs);
   }
 
-  // Call every loop() iteration — handles timeline firing, transitions & identify blinks.
+  // Call every loop() iteration — handles timeline firing, transitions, cycles & identify.
   void update() {
     updateIdentifySequence();
 
@@ -119,6 +142,7 @@ public:
     }
 
     updateTransitions();
+    updateCycles();
   }
 
   // --------------------------------------------------------------------------
@@ -135,7 +159,7 @@ public:
   }
 
   // --------------------------------------------------------------------------
-  // Live Manual Command Dispatch (Cancels any active transition on target slots)
+  // Live Manual Command Dispatch (Cancels any active transition/cycle on target slots)
   // --------------------------------------------------------------------------
   bool dispatchSlotCommand(uint8_t slotMask, uint8_t keyIdx, bool allowAutoOn = true, uint32_t cueTimeMs = 0) {
     slotMask &= 0x07;
@@ -143,11 +167,10 @@ public:
 
     for (uint8_t s = 0; s < SLOT_COUNT; s++) {
       if (slotMask & (1U << s)) {
-        cancelTransition(s);
+        cancelSlotEffects(s);
       }
     }
 
-    // If waking from OFF with Auto-ON, use transition runner to pace wakeDelayMs cleanly
     if (allowAutoOn &&
         _config.autoOnBeforeColor &&
         keyIdx != KEY_ON &&
@@ -166,7 +189,7 @@ public:
         }
         for (uint8_t s = 0; s < SLOT_COUNT; s++) {
           if (offMask & (1U << s)) {
-            planCurtainTransition(s, keyIdx, TRANS_INSTANT, cueTimeMs, true);
+            planCurtainTransition(s, keyIdx, TRANS_INSTANT, 0, cueTimeMs, true);
           }
         }
         updateTransitions();
@@ -178,7 +201,6 @@ public:
     return true;
   }
 
-  // Direct hardware dispatch to a physical board ID (used for Identify blink)
   void dispatchBoardDirect(uint8_t boardId, uint8_t keyIdx) {
     if (boardId < 1 || boardId > BOARD_COUNT || keyIdx >= KEY_COUNT) return;
     const uint8_t boardMask = boardIdToBit(boardId);
@@ -205,9 +227,21 @@ public:
     _trans[slot].index  = 0;
   }
 
-  void cancelAllTransitions() {
+  void cancelCycle(uint8_t slot) {
+    if (slot >= SLOT_COUNT) return;
+    _cycles[slot].active = false;
+    _cycles[slot].count  = 0;
+    _cycles[slot].index  = 0;
+  }
+
+  void cancelSlotEffects(uint8_t slot) {
+    cancelTransition(slot);
+    cancelCycle(slot);
+  }
+
+  void cancelAllEffects() {
     for (uint8_t s = 0; s < SLOT_COUNT; s++) {
-      cancelTransition(s);
+      cancelSlotEffects(s);
     }
   }
 
@@ -215,11 +249,15 @@ public:
     return (slot < SLOT_COUNT) && _trans[slot].active;
   }
 
+  bool hasActiveCycle(uint8_t slot) const {
+    return (slot < SLOT_COUNT) && _cycles[slot].active;
+  }
+
   // --------------------------------------------------------------------------
   // Show Playback Controls
   // --------------------------------------------------------------------------
   void startShow(uint32_t fromMs = 0) {
-    cancelAllTransitions();
+    cancelAllEffects();
     _baseElapsedMs = fromMs;
     _runStartedMillis = millis();
     _playback = PLAYBACK_RUNNING;
@@ -228,7 +266,7 @@ public:
 
   void pauseShow() {
     if (_playback != PLAYBACK_RUNNING) return;
-    cancelAllTransitions();
+    cancelAllEffects();
     _baseElapsedMs = getElapsedMs();
     _playback = PLAYBACK_PAUSED;
   }
@@ -240,7 +278,7 @@ public:
   }
 
   void stopShow(bool blackout = false) {
-    cancelAllTransitions();
+    cancelAllEffects();
     _playback = PLAYBACK_IDLE;
     _baseElapsedMs = 0;
     _runStartedMillis = millis();
@@ -251,7 +289,7 @@ public:
   }
 
   void seekShow(uint32_t targetMs, bool autoStart = false) {
-    cancelAllTransitions();
+    cancelAllEffects();
     _baseElapsedMs = targetMs;
     _nextCueIdx = findFirstCueAtOrAfter(targetMs);
     if (autoStart || _playback == PLAYBACK_RUNNING) {
@@ -266,22 +304,49 @@ public:
   // Cue List Management & Flash Persistence
   // --------------------------------------------------------------------------
   void clearCues() {
-    cancelAllTransitions();
+    cancelAllEffects();
     _cueCount = 0;
     _nextCueIdx = 0;
   }
 
+  static void sanitizeCue(ShowCue& c) {
+    c.mask &= 0x07;
+    if (c.keyIdx != KEY_CUSTOM_CYCLE && c.keyIdx >= KEY_COUNT) {
+      c.keyIdx = KEY_WHITE;
+    }
+    if (c.transition > TRANS_DIP_DIM) c.transition = TRANS_INSTANT;
+    if (c.modeSpeedSteps < -4) c.modeSpeedSteps = -4;
+    if (c.modeSpeedSteps > 4)  c.modeSpeedSteps = 4;
+
+    if (c.keyIdx == KEY_CUSTOM_CYCLE) {
+      uint8_t valid = 0;
+      const uint8_t lim = (c.cycleCount > MAX_CYCLE_COLORS) ? MAX_CYCLE_COLORS : c.cycleCount;
+      for (uint8_t i = 0; i < lim; i++) {
+        if (isColorKey(c.cycleColors[i])) {
+          c.cycleColors[valid++] = c.cycleColors[i];
+        }
+      }
+      c.cycleCount = valid;
+      c.cycleIntervalMs = clampU16(c.cycleIntervalMs ? c.cycleIntervalMs : DEFAULT_CYCLE_INTERVAL_MS,
+                                   MIN_CYCLE_INTERVAL_MS, MAX_CYCLE_INTERVAL_MS);
+    } else {
+      c.cycleCount = 0;
+      c.cycleIntervalMs = DEFAULT_CYCLE_INTERVAL_MS;
+    }
+    c.label[CUE_LABEL_BYTES - 1] = '\0';
+  }
+
   bool setCues(const ShowCue* incoming, uint16_t count, bool persist = true) {
     if (count > MAX_SHOW_CUES) count = MAX_SHOW_CUES;
-    _cueCount = count;
+    uint16_t outCount = 0;
     for (uint16_t i = 0; i < count; i++) {
-      _cues[i] = incoming[i];
-      _cues[i].mask &= 0x07;
-      if (_cues[i].keyIdx >= KEY_COUNT) _cues[i].keyIdx = KEY_WHITE;
-      if (_cues[i].transition > TRANS_DIP_DIM) _cues[i].transition = TRANS_INSTANT;
-      _cues[i].reserved = 0;
-      _cues[i].label[CUE_LABEL_BYTES - 1] = '\0';
+      ShowCue c = incoming[i];
+      sanitizeCue(c);
+      if (c.mask == 0) continue;
+      if (c.keyIdx == KEY_CUSTOM_CYCLE && c.cycleCount < 2) continue;
+      _cues[outCount++] = c;
     }
+    _cueCount = outCount;
     sortCuesStable();
 
     if (_playback == PLAYBACK_IDLE) {
@@ -302,6 +367,7 @@ public:
       return false;
     }
 
+    prefs.putUChar("cue_ver", 2);
     prefs.putUShort("cue_cnt", _cueCount);
     for (uint8_t chunk = 0; chunk < NVS_CHUNK_COUNT; chunk++) {
       char keyName[12];
@@ -343,20 +409,11 @@ public:
     }
     _config.autoOnBeforeColor = autoOnBeforeColor;
 
-    if (wakeDelayMs > 0) {
-      _config.wakeDelayMs = clampU16(wakeDelayMs, 80, 350);
-    }
-    if (dimSteps > 0) {
-      _config.dimSteps = clampU8(dimSteps, 2, 6);
-    }
-    if (stepDelayMs > 0) {
-      _config.stepDelayMs = clampU16(stepDelayMs, 160, 600);
-    }
-    if (preDimBeforeOff >= 0) {
-      _config.preDimBeforeOff = (preDimBeforeOff != 0);
-    }
+    if (wakeDelayMs > 0) _config.wakeDelayMs = clampU16(wakeDelayMs, 80, 350);
+    if (dimSteps > 0)    _config.dimSteps    = clampU8(dimSteps, 2, 6);
+    if (stepDelayMs > 0) _config.stepDelayMs = clampU16(stepDelayMs, 160, 600);
+    if (preDimBeforeOff >= 0) _config.preDimBeforeOff = (preDimBeforeOff != 0);
 
-    // Keep tracked dimLevel within updated dimSteps
     for (uint8_t s = 0; s < SLOT_COUNT; s++) {
       if (_curtains[s].dimLevel > _config.dimSteps) {
         _curtains[s].dimLevel = _config.dimSteps;
@@ -407,10 +464,7 @@ public:
 
   static void copyUtf8Safe(char* dst, size_t dstSize, const char* src) {
     if (dstSize == 0) return;
-    if (!src) {
-      dst[0] = '\0';
-      return;
-    }
+    if (!src) { dst[0] = '\0'; return; }
     size_t i = 0;
     while (src[i] != '\0' && i < dstSize - 1) {
       uint8_t c = static_cast<uint8_t>(src[i]);
@@ -454,24 +508,21 @@ private:
     tr.count++;
   }
 
-  // Plans the exact non-blocking step sequence for one curtain according to
-  // transition mode (0=instant, 1=glide, 2=dip_dim) and wake-up flash mitigation.
-  void planCurtainTransition(uint8_t slot, uint8_t targetKey, uint8_t transMode, uint32_t cueTimeMs, bool allowAutoOn) {
+  void planCurtainTransition(uint8_t slot, uint8_t targetKey, uint8_t transMode,
+                             int8_t modeSpeedSteps, uint32_t cueTimeMs, bool allowAutoOn) {
     if (slot >= SLOT_COUNT || targetKey >= KEY_COUNT) return;
 
+    cancelSlotEffects(slot);
     CurtainTransition& tr = _trans[slot];
-    tr.count        = 0;
-    tr.index        = 0;
     tr.cueTimeMs    = cueTimeMs;
     tr.nextStepAtMs = millis();
-    tr.active       = false;
 
-    const CurtainState& st  = _curtains[slot];
-    const bool wasOn        = st.power;
-    const uint8_t curColor  = (st.colorKey >= 0) ? static_cast<uint8_t>(st.colorKey) : static_cast<uint8_t>(KEY_WHITE);
-    const uint8_t dimN      = _config.dimSteps;
-    const uint16_t stepMs   = _config.stepDelayMs;
-    const uint16_t wakeMs   = _config.wakeDelayMs;
+    const CurtainState& st = _curtains[slot];
+    const bool wasOn       = st.power;
+    const uint8_t curColor = (st.colorKey >= 0) ? static_cast<uint8_t>(st.colorKey) : static_cast<uint8_t>(KEY_WHITE);
+    const uint8_t dimN     = _config.dimSteps;
+    const uint16_t stepMs  = _config.stepDelayMs;
+    const uint16_t wakeMs  = _config.wakeDelayMs;
 
     // ---- Case 1: Turning OFF ----
     if (targetKey == KEY_OFF) {
@@ -492,53 +543,59 @@ private:
       return;
     }
 
-    const bool isColorOrMode = (isColorKey(targetKey) || isModeKey(targetKey));
-
-    // ---- Case 3: Mode 2 — Dip-to-Dim Soft Transition ----
-    if (transMode == TRANS_DIP_DIM && isColorOrMode) {
-      if (wasOn) {
-        // Step A: Dim down to minimum brightness
-        for (uint8_t i = 0; i < dimN; i++) {
-          pushStep(tr, KEY_BRIGHT_DOWN, stepMs);
-        }
-        // Step B: Soft switch while dimmed (1 midpoint hue if >=2 steps apart on 15-color wheel)
-        if (isColorKey(curColor) && isColorKey(targetKey)) {
-          const int8_t sIdx = hueWheelIndex(curColor);
-          const int8_t eIdx = hueWheelIndex(targetKey);
-          if (sIdx >= 0 && eIdx >= 0 && sIdx != eIdx) {
-            const uint8_t cw  = static_cast<uint8_t>((eIdx - sIdx + HUE_WHEEL_LEN) % HUE_WHEEL_LEN);
-            const uint8_t ccw = static_cast<uint8_t>((sIdx - eIdx + HUE_WHEEL_LEN) % HUE_WHEEL_LEN);
-            const uint8_t dist = (cw <= ccw) ? cw : ccw;
-            const int8_t dir   = (cw <= ccw) ? 1 : -1;
-            if (dist >= 2) {
-              const uint8_t midOffset = dist / 2;
-              const uint8_t midIdx = static_cast<uint8_t>((sIdx + dir * midOffset + HUE_WHEEL_LEN) % HUE_WHEEL_LEN);
-              pushStep(tr, HUE_WHEEL[midIdx], stepMs);
-            }
-          }
-        }
-        pushStep(tr, targetKey, stepMs);
-        // Step C: Brighten back up to full
-        for (uint8_t i = 0; i < dimN; i++) {
-          pushStep(tr, KEY_BRIGHT_UP, (i + 1 < dimN) ? stepMs : 0);
-        }
-      } else {
-        // Waking from OFF in Dip-to-Dim: ON -> wakeDelayMs -> targetKey (stays dim) -> ramp Bright+ up
-        if (allowAutoOn && _config.autoOnBeforeColor) {
-          pushStep(tr, KEY_ON, wakeMs);
-        }
-        pushStep(tr, targetKey, stepMs);
-        for (uint8_t i = 0; i < dimN; i++) {
-          pushStep(tr, KEY_BRIGHT_UP, (i + 1 < dimN) ? stepMs : 0);
+    // ---- Case 3: Built-in Floodlight Mode (FLASH/STROBE/FADE/SMOOTH) + Mode Speed Steps ----
+    if (isModeKey(targetKey)) {
+      if (!wasOn && allowAutoOn && _config.autoOnBeforeColor) {
+        pushStep(tr, KEY_ON, wakeMs);
+      }
+      const uint16_t speedGap = (stepMs >= MIN_MODE_SPEED_STEP_MS) ? stepMs : MIN_MODE_SPEED_STEP_MS;
+      const int8_t clampedSpeed = (modeSpeedSteps < -4) ? -4 : ((modeSpeedSteps > 4) ? 4 : modeSpeedSteps);
+      const uint8_t pulses = static_cast<uint8_t>(clampedSpeed < 0 ? -clampedSpeed : clampedSpeed);
+      pushStep(tr, targetKey, (pulses > 0) ? speedGap : 0);
+      if (pulses > 0) {
+        const uint8_t pulseKey = (clampedSpeed > 0) ? KEY_BRIGHT_UP : KEY_BRIGHT_DOWN;
+        for (uint8_t i = 0; i < pulses; i++) {
+          pushStep(tr, pulseKey, (i + 1 < pulses) ? speedGap : 0);
         }
       }
       tr.active = (tr.count > 0);
       return;
     }
 
-    // ---- Case 4: Mode 1 — Smooth Color Glide (15-color circular Hue Wheel) ----
-    if (transMode == TRANS_GLIDE && isColorOrMode) {
-      if (wasOn && isColorKey(curColor) && isColorKey(targetKey)) {
+    const bool isColor = isColorKey(targetKey);
+
+    // ---- Case 4: Mode 2 — Dip-to-Dim Soft Transition ----
+    if (transMode == TRANS_DIP_DIM && isColor) {
+      if (wasOn) {
+        for (uint8_t i = 0; i < dimN; i++) pushStep(tr, KEY_BRIGHT_DOWN, stepMs);
+        if (isColorKey(curColor)) {
+          const int8_t sIdx = hueWheelIndex(curColor);
+          const int8_t eIdx = hueWheelIndex(targetKey);
+          if (sIdx >= 0 && eIdx >= 0 && sIdx != eIdx) {
+            const uint8_t cw   = static_cast<uint8_t>((eIdx - sIdx + HUE_WHEEL_LEN) % HUE_WHEEL_LEN);
+            const uint8_t ccw  = static_cast<uint8_t>((sIdx - eIdx + HUE_WHEEL_LEN) % HUE_WHEEL_LEN);
+            const uint8_t dist = (cw <= ccw) ? cw : ccw;
+            const int8_t dir   = (cw <= ccw) ? 1 : -1;
+            if (dist >= 2) {
+              const uint8_t midIdx = static_cast<uint8_t>((sIdx + dir * (dist / 2) + HUE_WHEEL_LEN) % HUE_WHEEL_LEN);
+              pushStep(tr, HUE_WHEEL[midIdx], stepMs);
+            }
+          }
+        }
+        pushStep(tr, targetKey, stepMs);
+        for (uint8_t i = 0; i < dimN; i++) pushStep(tr, KEY_BRIGHT_UP, (i + 1 < dimN) ? stepMs : 0);
+      } else {
+        if (allowAutoOn && _config.autoOnBeforeColor) pushStep(tr, KEY_ON, wakeMs);
+        pushStep(tr, targetKey, stepMs);
+        for (uint8_t i = 0; i < dimN; i++) pushStep(tr, KEY_BRIGHT_UP, (i + 1 < dimN) ? stepMs : 0);
+      }
+      tr.active = (tr.count > 0);
+      return;
+    }
+
+    // ---- Case 5: Mode 1 — Smooth Color Glide (15-color circular Hue Wheel) ----
+    if (transMode == TRANS_GLIDE && isColor) {
+      if (wasOn && isColorKey(curColor)) {
         const int8_t sIdx = hueWheelIndex(curColor);
         const int8_t eIdx = hueWheelIndex(targetKey);
         if (sIdx >= 0 && eIdx >= 0 && sIdx != eIdx) {
@@ -554,7 +611,6 @@ private:
               pushStep(tr, HUE_WHEEL[idx], stepMs);
             }
           } else {
-            // Subsample evenly to at most 4 intermediate hues
             uint8_t prevOff = 0;
             for (uint8_t j = 1; j <= 4; j++) {
               uint8_t off = static_cast<uint8_t>((j * dist + 2) / 5);
@@ -570,25 +626,57 @@ private:
           return;
         }
       }
-      // Waking from OFF or White <-> Color glide: clean wake + target
-      if (!wasOn && allowAutoOn && _config.autoOnBeforeColor) {
-        pushStep(tr, KEY_ON, wakeMs);
-      }
+      if (!wasOn && allowAutoOn && _config.autoOnBeforeColor) pushStep(tr, KEY_ON, wakeMs);
       pushStep(tr, targetKey, 0);
       tr.active = true;
       return;
     }
 
-    // ---- Case 5: Mode 0 — Instant ----
-    if (!wasOn && allowAutoOn && _config.autoOnBeforeColor && isColorOrMode) {
+    // ---- Case 6: Mode 0 — Instant ----
+    if (!wasOn && allowAutoOn && _config.autoOnBeforeColor && isColor) {
       pushStep(tr, KEY_ON, wakeMs);
     }
     pushStep(tr, targetKey, 0);
     tr.active = true;
   }
 
-  // Executes any due transition steps across all 3 curtains, combining identical
-  // simultaneous keys into one synchronized bitmask dispatch!
+  // Starts a synchronized non-blocking custom multi-color cycle on slotMask
+  void startCustomCycle(uint8_t slotMask, const ShowCue& cue, uint32_t batchTimeMs, uint8_t explicitOnMask) {
+    if (cue.cycleCount < 2 || cue.cycleCount > MAX_CYCLE_COLORS) return;
+    const uint16_t interval = clampU16(cue.cycleIntervalMs, MIN_CYCLE_INTERVAL_MS, MAX_CYCLE_INTERVAL_MS);
+    const unsigned long now = millis();
+
+    // Auto-ON ONCE for any currently-OFF curtain (never re-sent on loop iterations!)
+    uint8_t needWakeMask = 0;
+    for (uint8_t s = 0; s < SLOT_COUNT; s++) {
+      if ((slotMask & (1U << s)) == 0) continue;
+      cancelSlotEffects(s);
+      if (!_curtains[s].power && _config.autoOnBeforeColor && ((explicitOnMask & (1U << s)) == 0)) {
+        needWakeMask |= static_cast<uint8_t>(1U << s);
+      }
+    }
+
+    if (needWakeMask != 0) {
+      dispatchSlotCommandRaw(needWakeMask, KEY_ON, batchTimeMs);
+    }
+
+    // Phase-lock all curtains in this cycle cue so they step together cleanly
+    const bool anyWoke = (needWakeMask != 0) || ((slotMask & explicitOnMask) != 0);
+    const unsigned long firstTickAt = anyWoke ? (now + _config.wakeDelayMs) : now;
+
+    for (uint8_t s = 0; s < SLOT_COUNT; s++) {
+      if ((slotMask & (1U << s)) == 0) continue;
+      CurtainCycle& cy = _cycles[s];
+      memcpy(cy.colors, cue.cycleColors, cue.cycleCount);
+      cy.count        = cue.cycleCount;
+      cy.index        = 0;
+      cy.intervalMs   = interval;
+      cy.nextTickAtMs = firstTickAt;
+      cy.cueTimeMs    = batchTimeMs;
+      cy.active       = true;
+    }
+  }
+
   void updateTransitions() {
     const unsigned long now = millis();
     uint8_t dueKeys[SLOT_COUNT];
@@ -602,17 +690,12 @@ private:
         tr.active = false;
         continue;
       }
-      if (static_cast<long>(now - tr.nextStepAtMs) < 0) {
-        continue;
-      }
+      if (static_cast<long>(now - tr.nextStepAtMs) < 0) continue;
 
       const TransitionStep step = tr.steps[tr.index];
       tr.index++;
-      if (tr.index >= tr.count) {
-        tr.active = false;
-      } else {
-        tr.nextStepAtMs = now + step.delayAfterMs;
-      }
+      if (tr.index >= tr.count) tr.active = false;
+      else tr.nextStepAtMs = now + step.delayAfterMs;
 
       bool merged = false;
       for (uint8_t k = 0; k < uniqueCount; k++) {
@@ -626,6 +709,46 @@ private:
         dueKeys[uniqueCount]  = step.keyIdx;
         dueMasks[uniqueCount] = static_cast<uint8_t>(1U << s);
         dueTimes[uniqueCount] = tr.cueTimeMs;
+        uniqueCount++;
+      }
+    }
+
+    for (uint8_t k = 0; k < uniqueCount; k++) {
+      dispatchSlotCommandRaw(dueMasks[k], dueKeys[k], dueTimes[k]);
+    }
+  }
+
+  void updateCycles() {
+    const unsigned long now = millis();
+    uint8_t dueKeys[SLOT_COUNT];
+    uint8_t dueMasks[SLOT_COUNT];
+    uint32_t dueTimes[SLOT_COUNT];
+    uint8_t uniqueCount = 0;
+
+    for (uint8_t s = 0; s < SLOT_COUNT; s++) {
+      CurtainCycle& cy = _cycles[s];
+      if (!cy.active || cy.count < 2) {
+        cy.active = false;
+        continue;
+      }
+      if (static_cast<long>(now - cy.nextTickAtMs) < 0) continue;
+
+      const uint8_t colorKey = cy.colors[cy.index];
+      cy.index = static_cast<uint8_t>((cy.index + 1) % cy.count);
+      cy.nextTickAtMs = now + cy.intervalMs;
+
+      bool merged = false;
+      for (uint8_t k = 0; k < uniqueCount; k++) {
+        if (dueKeys[k] == colorKey) {
+          dueMasks[k] |= static_cast<uint8_t>(1U << s);
+          merged = true;
+          break;
+        }
+      }
+      if (!merged && uniqueCount < SLOT_COUNT) {
+        dueKeys[uniqueCount]  = colorKey;
+        dueMasks[uniqueCount] = static_cast<uint8_t>(1U << s);
+        dueTimes[uniqueCount] = cy.cueTimeMs;
         uniqueCount++;
       }
     }
@@ -665,9 +788,9 @@ private:
       } else if (keyIdx == KEY_ON) {
         st.power = true;
       } else if (keyIdx == KEY_BRIGHT_DOWN) {
-        if (st.dimLevel > 0) st.dimLevel--;
+        if (st.modeKey < 0 && st.dimLevel > 0) st.dimLevel--;
       } else if (keyIdx == KEY_BRIGHT_UP) {
-        if (st.dimLevel < _config.dimSteps) st.dimLevel++;
+        if (st.modeKey < 0 && st.dimLevel < _config.dimSteps) st.dimLevel++;
       } else if (isColorKey(keyIdx)) {
         st.power    = true;
         st.colorKey = static_cast<int8_t>(keyIdx);
@@ -679,10 +802,7 @@ private:
     }
   }
 
-  // Fires all cues sharing the exact same timestamp, preserving explicit KEY_ON first
-  // and planning per-curtain transitions cleanly without merging different colors.
   void fireTimestampBatch(uint16_t startIdx, uint16_t endIdx, uint32_t batchTimeMs) {
-    // Pass 1: Fire explicit KEY_ON immediately if present at this timestamp
     uint8_t onMask = 0;
     for (uint16_t i = startIdx; i < endIdx; i++) {
       if (_cues[i].keyIdx == KEY_ON) {
@@ -691,22 +811,25 @@ private:
     }
     if (onMask != 0) {
       for (uint8_t s = 0; s < SLOT_COUNT; s++) {
-        if (onMask & (1U << s)) cancelTransition(s);
+        if (onMask & (1U << s)) cancelSlotEffects(s);
       }
       dispatchSlotCommandRaw(onMask, KEY_ON, batchTimeMs);
     }
 
-    // Pass 2: Plan transitions for all non-ON cues in this timestamp batch
     for (uint16_t i = startIdx; i < endIdx; i++) {
       const ShowCue& c = _cues[i];
       const uint8_t mask = c.mask & 0x07;
-      if (mask == 0 || c.keyIdx >= KEY_COUNT || c.keyIdx == KEY_ON) continue;
+      if (mask == 0 || c.keyIdx == KEY_ON) continue;
 
+      if (c.keyIdx == KEY_CUSTOM_CYCLE) {
+        startCustomCycle(mask, c, batchTimeMs, onMask);
+        continue;
+      }
+
+      if (c.keyIdx >= KEY_COUNT) continue;
       for (uint8_t s = 0; s < SLOT_COUNT; s++) {
         if ((mask & (1U << s)) == 0) continue;
-        planCurtainTransition(s, c.keyIdx, c.transition, batchTimeMs, true);
-        // If explicit KEY_ON just fired for this slot at the exact same timestamp,
-        // wait wakeDelayMs before the first color step!
+        planCurtainTransition(s, c.keyIdx, c.transition, c.modeSpeedSteps, batchTimeMs, true);
         if ((onMask & (1U << s)) && _trans[s].active) {
           _trans[s].nextStepAtMs = millis() + _config.wakeDelayMs;
         }
@@ -716,9 +839,7 @@ private:
 
   uint16_t findFirstCueAtOrAfter(uint32_t targetMs) const {
     for (uint16_t i = 0; i < _cueCount; i++) {
-      if (_cues[i].timeMs >= targetMs) {
-        return i;
-      }
+      if (_cues[i].timeMs >= targetMs) return i;
     }
     return _cueCount;
   }
@@ -782,11 +903,8 @@ private:
         const CurtainState& st = _curtains[s];
         if (st.power) {
           dispatchBoardDirect(boardId, KEY_ON);
-          if (st.modeKey >= 0) {
-            dispatchBoardDirect(boardId, static_cast<uint8_t>(st.modeKey));
-          } else if (st.colorKey >= 0) {
-            dispatchBoardDirect(boardId, static_cast<uint8_t>(st.colorKey));
-          }
+          if (st.modeKey >= 0) dispatchBoardDirect(boardId, static_cast<uint8_t>(st.modeKey));
+          else if (st.colorKey >= 0) dispatchBoardDirect(boardId, static_cast<uint8_t>(st.colorKey));
         } else {
           dispatchBoardDirect(boardId, KEY_OFF);
         }
@@ -797,15 +915,11 @@ private:
 
   bool saveConfigToFlash() {
     Preferences prefs;
-    if (!prefs.begin("stagelight", false)) {
-      return false;
-    }
+    if (!prefs.begin("stagelight", false)) return false;
     prefs.putUChar("cfg_ver", 3);
     prefs.putBytes("slot_map", _config.slotToBoard, SLOT_COUNT);
     uint8_t fams[BOARD_COUNT];
-    for (uint8_t b = 0; b < BOARD_COUNT; b++) {
-      fams[b] = static_cast<uint8_t>(_config.boardFamily[b]);
-    }
+    for (uint8_t b = 0; b < BOARD_COUNT; b++) fams[b] = static_cast<uint8_t>(_config.boardFamily[b]);
     prefs.putBytes("families", fams, BOARD_COUNT);
     prefs.putBool("auto_on", _config.autoOnBeforeColor);
     prefs.putUShort("wake_ms", _config.wakeDelayMs);
@@ -818,22 +932,16 @@ private:
 
   void loadConfigFromFlash() {
     Preferences prefs;
-    if (!prefs.begin("stagelight", true)) {
-      return;
-    }
+    if (!prefs.begin("stagelight", true)) return;
     const uint8_t cfgVer = prefs.getUChar("cfg_ver", 0);
     if (cfgVer >= 1 && cfgVer <= 3) {
       uint8_t slotMap[SLOT_COUNT] = { BOARD_ID_MASTER, BOARD_ID_SLAVE_2, BOARD_ID_SLAVE_3 };
       if (prefs.getBytes("slot_map", slotMap, SLOT_COUNT) == SLOT_COUNT) {
         uint8_t seen = 0;
         for (uint8_t s = 0; s < SLOT_COUNT; s++) {
-          if (slotMap[s] >= 1 && slotMap[s] <= BOARD_COUNT) {
-            seen |= boardIdToBit(slotMap[s]);
-          }
+          if (slotMap[s] >= 1 && slotMap[s] <= BOARD_COUNT) seen |= boardIdToBit(slotMap[s]);
         }
-        if (seen == 0x07) {
-          memcpy(_config.slotToBoard, slotMap, SLOT_COUNT);
-        }
+        if (seen == 0x07) memcpy(_config.slotToBoard, slotMap, SLOT_COUNT);
       }
       uint8_t fams[BOARD_COUNT] = {
         static_cast<uint8_t>(getDefaultBoardFamily(BOARD_ID_MASTER)),
@@ -854,18 +962,15 @@ private:
       }
     }
     prefs.end();
-    for (uint8_t s = 0; s < SLOT_COUNT; s++) {
-      _curtains[s].dimLevel = _config.dimSteps;
-    }
+    for (uint8_t s = 0; s < SLOT_COUNT; s++) _curtains[s].dimLevel = _config.dimSteps;
   }
 
   void loadCuesFromFlash() {
     Preferences prefs;
-    if (!prefs.begin("stagelight", true)) {
-      return;
-    }
+    if (!prefs.begin("stagelight", true)) return;
     uint16_t count = prefs.getUShort("cue_cnt", 0);
     if (count > MAX_SHOW_CUES) count = MAX_SHOW_CUES;
+    const uint8_t cueVer = prefs.getUChar("cue_ver", 1);
 
     uint16_t loaded = 0;
     for (uint8_t chunk = 0; chunk < NVS_CHUNK_COUNT && loaded < count; chunk++) {
@@ -874,43 +979,62 @@ private:
 
       uint16_t expected = count - loaded;
       if (expected > CUES_PER_NVS_CHUNK) expected = CUES_PER_NVS_CHUNK;
-      const size_t expectedBytes = expected * sizeof(ShowCue);
-      const size_t readBytes = prefs.getBytes(keyName, &_cues[loaded], expectedBytes);
-      if (readBytes == expectedBytes) {
-        loaded += expected;
+
+      if (cueVer >= 2) {
+        const size_t expectedBytes = expected * sizeof(ShowCue);
+        if (prefs.getBytes(keyName, &_cues[loaded], expectedBytes) == expectedBytes) {
+          loaded += expected;
+        } else {
+          break;
+        }
       } else {
-        break;
+        // Seamless migration from v1.3 72-byte cues
+        ShowCueV1 legacyBuf[CUES_PER_NVS_CHUNK];
+        const size_t expectedBytes = expected * sizeof(ShowCueV1);
+        if (prefs.getBytes(keyName, legacyBuf, expectedBytes) == expectedBytes) {
+          for (uint16_t j = 0; j < expected; j++) {
+            ShowCue& dst = _cues[loaded + j];
+            memset(&dst, 0, sizeof(ShowCue));
+            dst.timeMs          = legacyBuf[j].timeMs;
+            dst.mask            = legacyBuf[j].mask;
+            dst.keyIdx          = legacyBuf[j].keyIdx;
+            dst.transition      = legacyBuf[j].transition;
+            dst.modeSpeedSteps  = 0;
+            dst.cycleCount      = 0;
+            dst.cycleIntervalMs = DEFAULT_CYCLE_INTERVAL_MS;
+            memcpy(dst.label, legacyBuf[j].label, CUE_LABEL_BYTES);
+          }
+          loaded += expected;
+        } else {
+          break;
+        }
       }
     }
 
     _cueCount = loaded;
-    for (uint16_t i = 0; i < _cueCount; i++) {
-      _cues[i].mask &= 0x07;
-      if (_cues[i].keyIdx >= KEY_COUNT) _cues[i].keyIdx = KEY_WHITE;
-      if (_cues[i].transition > TRANS_DIP_DIM) _cues[i].transition = TRANS_INSTANT;
-      _cues[i].label[CUE_LABEL_BYTES - 1] = '\0';
-    }
+    for (uint16_t i = 0; i < _cueCount; i++) sanitizeCue(_cues[i]);
     sortCuesStable();
     prefs.end();
   }
 
-  IrController& _ir;
+  IrController&   _ir;
   UdpSyncManager& _udp;
 
-  ShowCue _cues[MAX_SHOW_CUES];
-  uint16_t _cueCount;
+  ShowCue       _cues[MAX_SHOW_CUES];
+  uint16_t      _cueCount;
   PlaybackState _playback;
   unsigned long _runStartedMillis;
-  uint32_t _baseElapsedMs;
-  uint16_t _nextCueIdx;
+  uint32_t      _baseElapsedMs;
+  uint16_t      _nextCueIdx;
 
   CurtainState      _curtains[SLOT_COUNT];
   CurtainTransition _trans[SLOT_COUNT];
+  CurtainCycle      _cycles[SLOT_COUNT];
   StageConfig       _config;
 
-  bool _idActive;
-  uint8_t _idBoardId;
-  uint8_t _idStep;
+  bool          _idActive;
+  uint8_t       _idBoardId;
+  uint8_t       _idStep;
   unsigned long _idNextStepMs;
 };
 

@@ -50,10 +50,14 @@
   };
 
   const MAX_CUES = 100;
+  const KEY_CUSTOM_CYCLE = 250;
+  const MIN_CYCLE_MS = 220;
+  const MAX_CYCLE_MS = 10000;
   const MOCK_STORAGE_KEY = 'stagelight_mock_v1';
 
   // 15-color circular Hue Wheel matching shared/protocol.h
   const HUE_WHEEL = [4, 8, 12, 16, 20, 9, 5, 17, 13, 21, 6, 10, 14, 18, 22];
+  const CYCLE_PALETTE_KEYS = [...HUE_WHEEL, 7]; // 15 wheel colors + White
   const TRANSITION_META = [
     { id: 0, short: '',           name: 'فوري' },
     { id: 1, short: 'ناعم',       name: 'تدرج ألوان ناعم' },
@@ -132,9 +136,9 @@
       this.preDimBeforeOff = true;
       this.mapping = { right: 1, center: 2, left: 3 };
       this.boards = [
-        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.3.0', otaState: 'IDLE', otaDetail: '' },
-        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.3.0', otaState: 'IDLE', otaDetail: '' },
-        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.3.0', otaState: 'IDLE', otaDetail: '' }
+        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.4.0', otaState: 'IDLE', otaDetail: '' },
+        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.4.0', otaState: 'IDLE', otaDetail: '' },
+        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.4.0', otaState: 'IDLE', otaDetail: '' }
       ];
       this.otaConfig = {
         staSsid: 'TheaterWiFi',
@@ -162,6 +166,11 @@
         { steps: [], index: 0, nextAt: 0, active: false },
         { steps: [], index: 0, nextAt: 0, active: false },
         { steps: [], index: 0, nextAt: 0, active: false }
+      ];
+      this.cycles = [
+        { colors: [], index: 0, intervalMs: 500, nextAt: 0, active: false },
+        { colors: [], index: 0, intervalMs: 500, nextAt: 0, active: false },
+        { colors: [], index: 0, intervalMs: 500, nextAt: 0, active: false }
       ];
       this.cues = this.defaultDemoCues();
       this.loadLocal();
@@ -222,9 +231,45 @@
 
     cancelAllTransitions() {
       this.transitions.forEach((tr) => { tr.active = false; tr.steps = []; tr.index = 0; });
+      this.cycles.forEach((cy) => { cy.active = false; cy.colors = []; cy.index = 0; });
     }
 
-    planSlotTransition(slot, targetKey, transMode) {
+    startMockCycle(mask, cue, explicitOnMask) {
+      const cols = (cue.cycleColors || []).filter((k) => isColorKey(k)).slice(0, 8);
+      if (cols.length < 2) return;
+      const interval = Math.max(MIN_CYCLE_MS, Math.min(MAX_CYCLE_MS, Number(cue.cycleIntervalMs) || 500));
+      let wakeMask = 0;
+      for (let s = 0; s < 3; s++) {
+        if ((mask & (1 << s)) === 0) continue;
+        this.transitions[s].active = false;
+        this.cycles[s].active = false;
+        if (!this.curtains[s].power && this.autoOnBeforeColor && ((explicitOnMask & (1 << s)) === 0)) {
+          wakeMask |= (1 << s);
+        }
+      }
+      if (wakeMask) this.applySlotRaw(wakeMask, 3);
+      const firstAt = (wakeMask || (mask & explicitOnMask)) ? (Date.now() + this.wakeDelayMs) : Date.now();
+      for (let s = 0; s < 3; s++) {
+        if ((mask & (1 << s)) === 0) continue;
+        this.cycles[s] = { colors: [...cols], index: 0, intervalMs: interval, nextAt: firstAt, active: true };
+      }
+    }
+
+    tickCycles() {
+      const now = Date.now();
+      for (let s = 0; s < 3; s++) {
+        const cy = this.cycles[s];
+        if (cy.active && cy.colors.length >= 2 && now >= cy.nextAt) {
+          const col = cy.colors[cy.index];
+          cy.index = (cy.index + 1) % cy.colors.length;
+          cy.nextAt = now + cy.intervalMs;
+          this.applySlotRaw(1 << s, col);
+        }
+      }
+    }
+
+    planSlotTransition(slot, targetKey, transMode, modeSpeedSteps = 0) {
+      this.cycles[slot].active = false;
       const st = this.curtains[slot];
       const tr = this.transitions[slot];
       const steps = [];
@@ -241,7 +286,17 @@
         steps.push({ key: 2, wait: 0 });
       } else if (targetKey === 3 || targetKey === 0 || targetKey === 1) {
         steps.push({ key: targetKey, wait: 0 });
-      } else if (transMode === 2 && (isColorKey(targetKey) || isModeKey(targetKey))) {
+      } else if (isModeKey(targetKey)) {
+        if (!wasOn && this.autoOnBeforeColor) steps.push({ key: 3, wait: wakeMs });
+        const clamped = Math.max(-4, Math.min(4, Number(modeSpeedSteps) || 0));
+        const pulses = Math.abs(clamped);
+        const speedGap = Math.max(180, stepMs);
+        steps.push({ key: targetKey, wait: pulses > 0 ? speedGap : 0 });
+        if (pulses > 0) {
+          const pKey = clamped > 0 ? 0 : 1;
+          for (let i = 0; i < pulses; i++) steps.push({ key: pKey, wait: i + 1 < pulses ? speedGap : 0 });
+        }
+      } else if (transMode === 2 && isColorKey(targetKey)) {
         if (wasOn) {
           for (let i = 0; i < dimN; i++) steps.push({ key: 1, wait: stepMs });
           const sIdx = HUE_WHEEL.indexOf(curColor);
@@ -335,15 +390,22 @@
           }
           if (onMask) {
             for (let s = 0; s < 3; s++) {
-              if (onMask & (1 << s)) this.transitions[s].active = false;
+              if (onMask & (1 << s)) {
+                this.transitions[s].active = false;
+                this.cycles[s].active = false;
+              }
             }
             this.applySlotRaw(onMask, 3);
           }
           for (const c of batch) {
             if (c.keyIdx === 3) continue;
+            if (c.keyIdx === KEY_CUSTOM_CYCLE) {
+              this.startMockCycle(c.mask & 0x07, c, onMask);
+              continue;
+            }
             for (let s = 0; s < 3; s++) {
               if ((c.mask & (1 << s)) === 0) continue;
-              this.planSlotTransition(s, c.keyIdx, Number(c.transition) || 0);
+              this.planSlotTransition(s, c.keyIdx, Number(c.transition) || 0, Number(c.modeSpeedSteps) || 0);
               if (onMask & (1 << s)) {
                 this.transitions[s].nextAt = Date.now() + this.wakeDelayMs;
               }
@@ -352,6 +414,7 @@
         }
       }
       this.tickTransitions();
+      this.tickCycles();
     }
 
     applySlotRaw(mask, keyIdx) {
@@ -365,9 +428,9 @@
         } else if (keyIdx === 3) {
           st.power = true;
         } else if (keyIdx === 1) {
-          if (st.dimLevel > 0) st.dimLevel--;
+          if (st.modeKey < 0 && st.dimLevel > 0) st.dimLevel--;
         } else if (keyIdx === 0) {
-          if (st.dimLevel < this.dimSteps) st.dimLevel++;
+          if (st.modeKey < 0 && st.dimLevel < this.dimSteps) st.dimLevel++;
         } else if (isColorKey(keyIdx)) {
           st.power = true;
           st.colorKey = keyIdx;
@@ -381,7 +444,10 @@
 
     applySlotCmd(mask, keyIdx, allowAutoOn = true) {
       for (let s = 0; s < 3; s++) {
-        if (mask & (1 << s)) this.transitions[s].active = false;
+        if (mask & (1 << s)) {
+          this.transitions[s].active = false;
+          this.cycles[s].active = false;
+        }
       }
       if (allowAutoOn && this.autoOnBeforeColor && (isColorKey(keyIdx) || isModeKey(keyIdx))) {
         let offMask = 0;
@@ -850,6 +916,7 @@
     cuesDirty: false,
     editingIndex: -1,
     pickerKeyIdx: 6,         // Default cue color: Blue
+    cycleColors: [4, 6],     // Default custom cycle colors: Red, Blue
     configInitialized: false,
     confirmCallback: null,
     pollTimer: null
@@ -896,10 +963,21 @@
     cueMin:           document.getElementById('cue-min'),
     cueSec:           document.getElementById('cue-sec'),
     cueLabel:         document.getElementById('cue-label'),
+    cueTransitionWrap:document.getElementById('cue-transition-wrap'),
     cueTransition:    document.getElementById('cue-transition'),
+    cueModeSpeedWrap: document.getElementById('cue-mode-speed-wrap'),
+    cueModeSpeed:     document.getElementById('cue-mode-speed'),
     pickerSwatch:     document.getElementById('picker-selected-swatch'),
     pickerName:       document.getElementById('picker-selected-name'),
     cueKeyPicker:     document.getElementById('cue-key-picker'),
+    cueModePicker:    document.getElementById('cue-mode-picker'),
+    cueCycleWrap:     document.getElementById('cue-cycle-wrap'),
+    btnCycleClear:    document.getElementById('btn-cycle-clear'),
+    cycleChips:       document.getElementById('cycle-selected-chips'),
+    cyclePalette:     document.getElementById('cycle-color-palette'),
+    cycleSlider:      document.getElementById('cycle-interval-slider'),
+    cycleMsInput:     document.getElementById('cycle-interval-ms'),
+    cycleSpeedLabel:  document.getElementById('cycle-speed-label'),
     btnCueSubmit:     document.getElementById('btn-cue-submit'),
     btnCueCancel:     document.getElementById('btn-cue-cancel'),
 
@@ -1171,38 +1249,125 @@
   }
 
   function buildCueKeyPicker() {
-    const frag = document.createDocumentFragment();
-    KEYS.forEach((k) => {
+    const colorFrag = document.createDocumentFragment();
+    const modeFrag = document.createDocumentFragment();
+
+    const makePickBtn = (idx, name, hex, extraClass = '') => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.role = 'radio';
-      btn.className = 'picker-key';
-      btn.dataset.pickKey = String(k.idx);
-      btn.setAttribute('aria-checked', String(k.idx === appState.pickerKeyIdx));
-
+      btn.className = `picker-key ${extraClass}`.trim();
+      btn.dataset.pickKey = String(idx);
+      btn.setAttribute('aria-checked', String(idx === appState.pickerKeyIdx));
       const dot = document.createElement('span');
       dot.className = 'swatch-dot';
-      dot.style.background = k.hex || '#64748b';
+      dot.style.background = hex || '#64748b';
       btn.appendChild(dot);
-
       const lbl = document.createElement('span');
-      lbl.textContent = k.name;
+      lbl.textContent = name;
       btn.appendChild(lbl);
+      btn.addEventListener('click', () => setPickerKey(idx));
+      return btn;
+    };
 
-      btn.addEventListener('click', () => setPickerKey(k.idx));
-      frag.appendChild(btn);
+    KEYS.forEach((k) => {
+      if (k.type === 'mode') {
+        modeFrag.appendChild(makePickBtn(k.idx, `${k.name} (${k.sub})`, k.hex));
+      } else {
+        colorFrag.appendChild(makePickBtn(k.idx, k.name, k.hex));
+      }
     });
-    dom.cueKeyPicker.replaceChildren(frag);
+
+    // Add Custom Multi-Color Cycle action under Modes
+    modeFrag.appendChild(makePickBtn(
+      KEY_CUSTOM_CYCLE,
+      'تبديل ألوان مخصص',
+      'conic-gradient(#ef4444, #facc15, #22c55e, #2563eb, #ef4444)',
+      'picker-key-cycle'
+    ));
+
+    dom.cueKeyPicker.replaceChildren(colorFrag);
+    dom.cueModePicker.replaceChildren(modeFrag);
+
+    // Build 16-color swatch palette for Custom Cycle builder
+    const palFrag = document.createDocumentFragment();
+    CYCLE_PALETTE_KEYS.forEach((kIdx) => {
+      const k = KEYS[kIdx];
+      const sw = document.createElement('button');
+      sw.type = 'button';
+      sw.className = 'cycle-swatch-btn';
+      sw.style.background = k.hex;
+      sw.title = k.name;
+      sw.setAttribute('aria-label', `إضافة لون ${k.name}`);
+      sw.dataset.cycleColor = String(kIdx);
+      sw.addEventListener('click', () => {
+        if (appState.cycleColors.length >= 8) {
+          showToast('الحد الأقصى 8 ألوان في التبديل المخصص', 'error');
+          return;
+        }
+        appState.cycleColors.push(kIdx);
+        renderCycleChips();
+      });
+      palFrag.appendChild(sw);
+    });
+    dom.cyclePalette.replaceChildren(palFrag);
+    renderCycleChips();
     setPickerKey(appState.pickerKeyIdx);
+  }
+
+  function renderCycleChips() {
+    if (appState.cycleColors.length === 0) {
+      dom.cycleChips.innerHTML = '<span class="muted-text">اختر لونين على الأقل من اللوحة بالأسفل...</span>';
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    appState.cycleColors.forEach((kIdx, i) => {
+      const k = KEYS[kIdx] || KEYS[7];
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'cycle-chip';
+      chip.setAttribute('aria-label', `حذف ${k.name} من التسلسل`);
+      const dot = document.createElement('span');
+      dot.className = 'swatch-dot';
+      dot.style.background = k.hex;
+      const txt = document.createElement('span');
+      txt.textContent = `${i + 1}. ${k.name} ×`;
+      chip.append(dot, txt);
+      chip.addEventListener('click', () => {
+        appState.cycleColors.splice(i, 1);
+        renderCycleChips();
+      });
+      frag.appendChild(chip);
+    });
+    dom.cycleChips.replaceChildren(frag);
+  }
+
+  function syncCycleSpeedUI(msVal) {
+    const clamped = Math.max(MIN_CYCLE_MS, Math.min(MAX_CYCLE_MS, parseInt(msVal, 10) || 500));
+    dom.cycleMsInput.value = String(clamped);
+    dom.cycleSlider.value = String(Math.min(5000, clamped));
+    dom.cycleSpeedLabel.textContent = `كل ${(clamped / 1000).toFixed(2)} ث`;
   }
 
   function setPickerKey(keyIdx) {
     appState.pickerKeyIdx = keyIdx;
-    const k = KEYS[keyIdx] || KEYS[6];
-    dom.pickerSwatch.style.background = k.hex || '#64748b';
-    dom.pickerName.textContent = k.sub ? `${k.name} (${k.sub})` : k.name;
+    const isCustom = keyIdx === KEY_CUSTOM_CYCLE;
+    const isBuiltInMode = !isCustom && isModeKey(keyIdx);
 
-    dom.cueKeyPicker.querySelectorAll('.picker-key').forEach((btn) => {
+    if (isCustom) {
+      dom.pickerSwatch.style.background = 'conic-gradient(#ef4444, #facc15, #22c55e, #2563eb, #ef4444)';
+      dom.pickerName.textContent = 'تبديل ألوان مخصص (Custom Cycle)';
+    } else {
+      const k = KEYS[keyIdx] || KEYS[6];
+      dom.pickerSwatch.style.background = k.hex || '#64748b';
+      dom.pickerName.textContent = k.sub ? `${k.name} (${k.sub})` : k.name;
+    }
+
+    dom.cueTransitionWrap.hidden = isCustom || isBuiltInMode;
+    dom.cueModeSpeedWrap.hidden  = !isBuiltInMode;
+    dom.cueCycleWrap.hidden      = !isCustom;
+
+    document.querySelectorAll('#cue-key-picker .picker-key, #cue-mode-picker .picker-key').forEach((btn) => {
       btn.setAttribute('aria-checked', String(Number(btn.dataset.pickKey) === keyIdx));
     });
   }
@@ -1274,13 +1439,15 @@
     const nextIdx = st.nextCueIdx;
     if (nextIdx >= 0 && appState.cues[nextIdx]) {
       const nc = appState.cues[nextIdx];
-      const keyInfo = KEYS[nc.keyIdx] || KEYS[7];
+      const actionTitle = nc.keyIdx === KEY_CUSTOM_CYCLE
+        ? 'تبديل ألوان مخصص'
+        : (KEYS[nc.keyIdx] || KEYS[7]).name;
       const remMs = Math.max(0, nc.timeMs - elapsed);
       const remStr = formatTimeMs(remMs + 900);
       if (st.playback === 'RUNNING') {
-        dom.nextCueStatus.textContent = `الأمر القادم بعد ${remStr}: ${keyInfo.name} (${maskToNames(nc.mask)})`;
+        dom.nextCueStatus.textContent = `الأمر القادم بعد ${remStr}: ${actionTitle} (${maskToNames(nc.mask)})`;
       } else {
-        dom.nextCueStatus.textContent = `الأمر التالي عند ${formatTimeMs(nc.timeMs)}: ${keyInfo.name} (${maskToNames(nc.mask)})`;
+        dom.nextCueStatus.textContent = `الأمر التالي عند ${formatTimeMs(nc.timeMs)}: ${actionTitle} (${maskToNames(nc.mask)})`;
       }
     } else if (appState.cues.length > 0 && st.playback === 'RUNNING') {
       dom.nextCueStatus.textContent = 'اكتملت جميع الأوامر المجدولة للعرض';
@@ -1302,7 +1469,8 @@
 
     const frag = document.createDocumentFragment();
     appState.cues.forEach((cue, idx) => {
-      const k = KEYS[cue.keyIdx] || KEYS[7];
+      const isCustom = cue.keyIdx === KEY_CUSTOM_CYCLE;
+      const k = isCustom ? { name: 'تبديل ألوان', hex: (KEYS[(cue.cycleColors || [])[0]] || KEYS[6]).hex } : (KEYS[cue.keyIdx] || KEYS[7]);
       const li = document.createElement('li');
       li.className = 'cue-item';
       if (isActiveShow) {
@@ -1340,21 +1508,51 @@
       const actionLine = document.createElement('div');
       actionLine.className = 'cue-action-line';
 
-      const swatch = document.createElement('span');
-      swatch.className = 'swatch-dot';
-      swatch.style.background = k.hex || '#64748b';
-      actionLine.appendChild(swatch);
+      if (isCustom && Array.isArray(cue.cycleColors)) {
+        const dotsWrap = document.createElement('span');
+        dotsWrap.className = 'cycle-dots-inline';
+        cue.cycleColors.forEach((ck) => {
+          const d = document.createElement('span');
+          d.className = 'cycle-dot-mini';
+          d.style.background = (KEYS[ck] || KEYS[7]).hex || '#fff';
+          dotsWrap.appendChild(d);
+        });
+        actionLine.appendChild(dotsWrap);
 
-      const actionText = document.createElement('span');
-      actionText.textContent = `${k.name} • ${maskToNames(cue.mask)}`;
-      actionLine.appendChild(actionText);
+        const actionText = document.createElement('span');
+        actionText.textContent = `تبديل مخصص • ${maskToNames(cue.mask)}`;
+        actionLine.appendChild(actionText);
 
-      const trIdx = Number(cue.transition) || 0;
-      if (trIdx > 0 && TRANSITION_META[trIdx]) {
-        const trBadge = document.createElement('span');
-        trBadge.className = trIdx === 2 ? 'cue-trans-badge is-dip' : 'cue-trans-badge';
-        trBadge.textContent = TRANSITION_META[trIdx].short;
-        actionLine.appendChild(trBadge);
+        const spdBadge = document.createElement('span');
+        spdBadge.className = 'cue-trans-badge';
+        const secStr = ((Number(cue.cycleIntervalMs) || 500) / 1000).toFixed(2).replace(/\.?0+$/, '');
+        spdBadge.textContent = `كل ${secStr}ث`;
+        actionLine.appendChild(spdBadge);
+      } else {
+        const swatch = document.createElement('span');
+        swatch.className = 'swatch-dot';
+        swatch.style.background = k.hex || '#64748b';
+        actionLine.appendChild(swatch);
+
+        const actionText = document.createElement('span');
+        actionText.textContent = `${k.name} • ${maskToNames(cue.mask)}`;
+        actionLine.appendChild(actionText);
+
+        const spd = Number(cue.modeSpeedSteps) || 0;
+        if (isModeKey(cue.keyIdx) && spd !== 0) {
+          const spdBadge = document.createElement('span');
+          spdBadge.className = 'cue-trans-badge is-dip';
+          spdBadge.textContent = `سرعة ${spd > 0 ? '+' + spd : spd}`;
+          actionLine.appendChild(spdBadge);
+        } else {
+          const trIdx = Number(cue.transition) || 0;
+          if (trIdx > 0 && TRANSITION_META[trIdx]) {
+            const trBadge = document.createElement('span');
+            trBadge.className = trIdx === 2 ? 'cue-trans-badge is-dip' : 'cue-trans-badge';
+            trBadge.textContent = TRANSITION_META[trIdx].short;
+            actionLine.appendChild(trBadge);
+          }
+        }
       }
       details.appendChild(actionLine);
 
@@ -1419,6 +1617,12 @@
     dom.cueSec.value = String(totalSec % 60);
     dom.cueLabel.value = cue.label || '';
     dom.cueTransition.value = String(Number(cue.transition) || 0);
+    dom.cueModeSpeed.value = String(Number(cue.modeSpeedSteps) || 0);
+    if (cue.keyIdx === KEY_CUSTOM_CYCLE) {
+      appState.cycleColors = Array.isArray(cue.cycleColors) ? [...cue.cycleColors] : [4, 6];
+      renderCycleChips();
+      syncCycleSpeedUI(cue.cycleIntervalMs || 500);
+    }
     appState.selectedMask = cue.mask;
     updateSelectionUI();
     setPickerKey(cue.keyIdx);
@@ -1437,6 +1641,7 @@
     dom.btnCueCancel.hidden = true;
     dom.cueLabel.value = '';
     dom.cueTransition.value = '0';
+    dom.cueModeSpeed.value = '0';
   }
 
   function handleCueFormSubmit(e) {
@@ -1459,6 +1664,20 @@
       label
     };
 
+    if (appState.pickerKeyIdx === KEY_CUSTOM_CYCLE) {
+      if (appState.cycleColors.length < 2) {
+        showToast('اختر لونين على الأقل للتبديل المخصص', 'error');
+        return;
+      }
+      newCue.transition = 0;
+      newCue.cycleColors = appState.cycleColors.slice(0, 8);
+      newCue.cycleIntervalMs = Math.max(MIN_CYCLE_MS, Math.min(MAX_CYCLE_MS, parseInt(dom.cycleMsInput.value, 10) || 500));
+    } else if (isModeKey(appState.pickerKeyIdx)) {
+      newCue.transition = 0;
+      const spd = Math.max(-4, Math.min(4, parseInt(dom.cueModeSpeed.value, 10) || 0));
+      if (spd !== 0) newCue.modeSpeedSteps = spd;
+    }
+
     if (appState.editingIndex >= 0) {
       appState.cues[appState.editingIndex] = newCue;
       showToast('تم تحديث الأمر في الجدول', 'success');
@@ -1468,16 +1687,13 @@
         return;
       }
       appState.cues.push(newCue);
-      showToast('تمت إضافة الأمر — اضغط «حفظ على الجهاز» لتثبيته', 'success');
+      showToast('تمت إضافة الأمر — اضغط «حفظ» لتثبيته على الجهاز', 'success');
     }
 
     appState.cues = sortCuesStable(appState.cues);
     appState.cuesDirty = true;
     resetCueForm();
-    // Auto-increment form seconds by +5s for fast sequential cue entry
-    const nextTotalSec = Math.min(99 * 60 + 59, mins * 60 + secs + 5);
-    dom.cueMin.value = String(Math.floor(nextTotalSec / 60));
-    dom.cueSec.value = String(nextTotalSec % 60);
+    // Keep user's exact MM:SS timestamp (no automatic +5s increment)
     renderCueList();
   }
 
@@ -1492,6 +1708,13 @@
 
   async function testCue(cue) {
     try {
+      if (cue.keyIdx === KEY_CUSTOM_CYCLE) {
+        const firstCol = (cue.cycleColors && cue.cycleColors[0]) || 7;
+        await api.sendCmd(cue.mask, firstCol);
+        await syncStateNow();
+        showToast(`تجربة أول لون في التبديل (${(KEYS[firstCol] || KEYS[7]).name})`, 'info');
+        return;
+      }
       await api.sendCmd(cue.mask, cue.keyIdx);
       await syncStateNow();
       const k = KEYS[cue.keyIdx] || KEYS[7];
@@ -1560,14 +1783,25 @@
         }
         const cleaned = rawList
           .slice(0, MAX_CUES)
-          .map((item) => ({
-            timeMs: Math.max(0, Number(item.timeMs) || 0),
-            mask: (Number(item.mask) || 7) & 0x07,
-            keyIdx: Math.max(0, Math.min(23, Number(item.keyIdx) || 0)),
-            transition: Math.max(0, Math.min(2, Number(item.transition) || 0)),
-            label: String(item.label || '').trim().slice(0, 32)
-          }))
-          .filter((item) => item.mask !== 0);
+          .map((item) => {
+            const rawKey = Number(item.keyIdx);
+            const isCustom = rawKey === KEY_CUSTOM_CYCLE;
+            const out = {
+              timeMs: Math.max(0, Number(item.timeMs) || 0),
+              mask: (Number(item.mask) || 7) & 0x07,
+              keyIdx: isCustom ? KEY_CUSTOM_CYCLE : Math.max(0, Math.min(23, rawKey || 0)),
+              transition: Math.max(0, Math.min(2, Number(item.transition) || 0)),
+              label: String(item.label || '').trim().slice(0, 32)
+            };
+            const spd = Math.max(-4, Math.min(4, Number(item.modeSpeedSteps) || 0));
+            if (spd !== 0) out.modeSpeedSteps = spd;
+            if (isCustom && Array.isArray(item.cycleColors)) {
+              out.cycleColors = item.cycleColors.map(Number).filter((k) => isColorKey(k)).slice(0, 8);
+              out.cycleIntervalMs = Math.max(MIN_CYCLE_MS, Math.min(MAX_CYCLE_MS, Number(item.cycleIntervalMs) || 500));
+            }
+            return out;
+          })
+          .filter((item) => item.mask !== 0 && (item.keyIdx !== KEY_CUSTOM_CYCLE || (item.cycleColors && item.cycleColors.length >= 2)));
 
         appState.cues = sortCuesStable(cleaned);
         appState.cuesDirty = true;
@@ -2254,6 +2488,17 @@
     });
 
     // Cue form & backup actions
+    dom.btnCycleClear.addEventListener('click', () => {
+      appState.cycleColors = [];
+      renderCycleChips();
+    });
+    dom.cycleSlider.addEventListener('input', () => syncCycleSpeedUI(dom.cycleSlider.value));
+    dom.cycleMsInput.addEventListener('change', () => syncCycleSpeedUI(dom.cycleMsInput.value));
+    document.querySelectorAll('.cycle-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => syncCycleSpeedUI(btn.dataset.ms));
+    });
+    syncCycleSpeedUI(500);
+
     dom.cueForm.addEventListener('submit', handleCueFormSubmit);
     dom.btnCueCancel.addEventListener('click', resetCueForm);
     dom.btnSaveCues.addEventListener('click', () => saveCuesToDevice(false));

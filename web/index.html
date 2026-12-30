@@ -272,7 +272,7 @@
                       <span class="time-colon" aria-hidden="true">:</span>
                       <div class="num-group">
                         <label for="cue-sec">ثانية</label>
-                        <input id="cue-sec" name="sec" type="number" min="0" max="59" value="10" inputmode="numeric" required>
+                        <input id="cue-sec" name="sec" type="number" min="0" max="59" value="0" inputmode="numeric" required>
                       </div>
                       <div class="time-nudges">
                         <button type="button" class="nudge-btn" data-nudge="5">+5ث</button>
@@ -287,13 +287,29 @@
                     <input id="cue-label" name="label" type="text" maxlength="32" placeholder="مثال: دخول المشهد الأول" autocomplete="off">
                   </div>
 
-                  <!-- Transition Mode -->
-                  <div class="form-field">
+                  <!-- Transition Mode (shown for normal colors/OFF) -->
+                  <div class="form-field" id="cue-transition-wrap">
                     <label for="cue-transition" class="field-label">نوع الانتقال</label>
                     <select id="cue-transition" name="transition">
                       <option value="0">فوري (Instant)</option>
                       <option value="1">تدرج ألوان ناعم (Smooth Glide)</option>
                       <option value="2">تعتيم وتغيير ناعم (Dip-to-Dim)</option>
+                    </select>
+                  </div>
+
+                  <!-- Built-in Mode Speed (shown ONLY for FLASH/STROBE/FADE/SMOOTH) -->
+                  <div class="form-field" id="cue-mode-speed-wrap" hidden>
+                    <label for="cue-mode-speed" class="field-label">سرعة المود</label>
+                    <select id="cue-mode-speed" name="modeSpeedSteps">
+                      <option value="0">افتراضي (بدون تعديل)</option>
+                      <option value="1">أسرع (+1)</option>
+                      <option value="2">أسرع (+2)</option>
+                      <option value="3">أسرع (+3)</option>
+                      <option value="4">أقصى سرعة (+4)</option>
+                      <option value="-1">أبطأ (-1)</option>
+                      <option value="-2">أبطأ (-2)</option>
+                      <option value="-3">أبطأ (-3)</option>
+                      <option value="-4">أبطأ سرعة (-4)</option>
                     </select>
                   </div>
                 </div>
@@ -308,7 +324,7 @@
                   </div>
                 </div>
 
-                <!-- Action / Color Picker (24 keys) -->
+                <!-- Action / Color Picker (grouped: Colors + Built-in Modes + Custom Cycle) -->
                 <div class="form-field">
                   <div class="picker-head">
                     <span class="field-label">اللون أو الأمر</span>
@@ -318,6 +334,34 @@
                     </span>
                   </div>
                   <div id="cue-key-picker" class="mini-keypad" role="radiogroup" aria-label="اختيار اللون أو الأمر"></div>
+                  <span class="picker-group-label">أوضاع الكشاف (Modes)</span>
+                  <div id="cue-mode-picker" class="mini-keypad mini-keypad-modes" role="radiogroup" aria-label="أوضاع الكشاف المدمجة"></div>
+                </div>
+
+                <!-- Custom Multi-Color Cycle Builder (shown ONLY when Custom Cycle is selected) -->
+                <div id="cue-cycle-wrap" class="cycle-builder" hidden>
+                  <div class="picker-head">
+                    <span class="field-label">ألوان التبديل المخصص (اختر 2 إلى 8 ألوان بالترتيب)</span>
+                    <button type="button" id="btn-cycle-clear" class="btn btn-secondary btn-xs">مسح الألوان</button>
+                  </div>
+                  <div id="cycle-selected-chips" class="cycle-chips" aria-label="تسلسل الألوان المختار"></div>
+                  <div id="cycle-color-palette" class="cycle-palette" role="group" aria-label="لوحة اختيار ألوان التبديل"></div>
+
+                  <div class="cycle-speed-box">
+                    <div class="picker-head">
+                      <label for="cycle-interval-ms" class="field-label">سرعة التبديل (مللي ثانية — الحد الأدنى 220ms)</label>
+                      <span id="cycle-speed-label" class="badge-soft">كل 0.50 ث</span>
+                    </div>
+                    <div class="cycle-speed-controls">
+                      <input id="cycle-interval-slider" type="range" min="220" max="5000" step="20" value="500" aria-label="شريط سرعة التبديل">
+                      <input id="cycle-interval-ms" type="number" min="220" max="10000" step="20" value="500" inputmode="numeric">
+                    </div>
+                    <div class="cycle-presets">
+                      <button type="button" class="nudge-btn cycle-preset-btn" data-ms="300">سريع 0.3ث</button>
+                      <button type="button" class="nudge-btn cycle-preset-btn" data-ms="600">متوسط 0.6ث</button>
+                      <button type="button" class="nudge-btn cycle-preset-btn" data-ms="1500">بطيء 1.5ث</button>
+                    </div>
+                  </div>
                 </div>
 
                 <div class="form-actions">

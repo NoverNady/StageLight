@@ -199,6 +199,16 @@ static void handleGetCues() {
     obj["mask"]       = c.mask;
     obj["keyIdx"]     = c.keyIdx;
     obj["transition"] = c.transition;
+    if (c.modeSpeedSteps != 0) {
+      obj["modeSpeedSteps"] = c.modeSpeedSteps;
+    }
+    if (c.keyIdx == KEY_CUSTOM_CYCLE && c.cycleCount >= 2) {
+      JsonArray cols = SL_ADD_ARRAY(obj, "cycleColors");
+      for (uint8_t k = 0; k < c.cycleCount; k++) {
+        cols.add(c.cycleColors[k]);
+      }
+      obj["cycleIntervalMs"] = c.cycleIntervalMs;
+    }
     obj["label"]      = c.label;
   }
 
@@ -238,14 +248,35 @@ static void handlePostCues() {
     memset(&c, 0, sizeof(ShowCue));
     c.timeMs = obj["timeMs"] | 0UL;
     c.mask   = static_cast<uint8_t>((obj["mask"] | 0) & 0x07);
-    const int key = obj["keyIdx"] | KEY_WHITE;
-    c.keyIdx = (key >= 0 && key < KEY_COUNT) ? static_cast<uint8_t>(key) : static_cast<uint8_t>(KEY_WHITE);
+    const int key = obj["keyIdx"] | static_cast<int>(KEY_WHITE);
+    if (key == KEY_CUSTOM_CYCLE) {
+      c.keyIdx = KEY_CUSTOM_CYCLE;
+      JsonArray cols = obj["cycleColors"].as<JsonArray>();
+      uint8_t cc = 0;
+      if (!cols.isNull()) {
+        for (JsonVariant cv : cols) {
+          if (cc >= MAX_CYCLE_COLORS) break;
+          int colKey = cv | -1;
+          if (colKey >= 0 && colKey < KEY_COUNT && isColorKey(static_cast<uint8_t>(colKey))) {
+            c.cycleColors[cc++] = static_cast<uint8_t>(colKey);
+          }
+        }
+      }
+      c.cycleCount = cc;
+      c.cycleIntervalMs = static_cast<uint16_t>(obj["cycleIntervalMs"] | static_cast<int>(DEFAULT_CYCLE_INTERVAL_MS));
+    } else {
+      c.keyIdx = (key >= 0 && key < KEY_COUNT) ? static_cast<uint8_t>(key) : static_cast<uint8_t>(KEY_WHITE);
+      c.cycleCount = 0;
+      c.cycleIntervalMs = DEFAULT_CYCLE_INTERVAL_MS;
+    }
     const int trans = obj["transition"] | 0;
     c.transition = (trans >= 0 && trans <= TRANS_DIP_DIM) ? static_cast<uint8_t>(trans) : static_cast<uint8_t>(TRANS_INSTANT);
+    const int speedSteps = obj["modeSpeedSteps"] | 0;
+    c.modeSpeedSteps = static_cast<int8_t>(speedSteps < -4 ? -4 : (speedSteps > 4 ? 4 : speedSteps));
     const char* lbl = obj["label"] | "";
     ShowEngine::copyUtf8Safe(c.label, CUE_LABEL_BYTES, lbl);
 
-    if (c.mask != 0) {
+    if (c.mask != 0 && (c.keyIdx != KEY_CUSTOM_CYCLE || c.cycleCount >= 2)) {
       count++;
     }
   }

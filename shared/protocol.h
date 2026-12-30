@@ -8,7 +8,7 @@
 // ============================================================================
 // Firmware Versioning
 // ============================================================================
-#define FW_VERSION                "1.3.3"
+#define FW_VERSION                "1.4.0"
 #define MASTER_FW_VERSION         FW_VERSION
 #define SLAVE_FW_VERSION          FW_VERSION
 #define FW_VERSION_MAX_LEN        16
@@ -99,6 +99,14 @@ enum IrKeyIndex : uint8_t {
   KEY_SMOOTH       = 23,
   KEY_COUNT        = 24
 };
+
+// Special Timeline action ID & Custom Multi-Color Cycle limits
+#define KEY_CUSTOM_CYCLE          250
+#define MAX_CYCLE_COLORS          8
+#define MIN_CYCLE_INTERVAL_MS     220U
+#define MAX_CYCLE_INTERVAL_MS     10000U
+#define DEFAULT_CYCLE_INTERVAL_MS 500U
+#define MIN_MODE_SPEED_STEP_MS    180U
 
 // Verified 24-Key NEC 32-bit IR Code Tables (Single Source of Truth: indices 0..23)
 // Family A (0xFF — Remote 1)

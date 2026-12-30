@@ -1234,6 +1234,8 @@ body {
 .num-group input,
 #cue-label,
 #cue-transition,
+#cue-mode-speed,
+#cycle-interval-ms,
 .mapping-row select,
 .trans-settings-grid input {
   min-block-size: 42px;
@@ -1244,6 +1246,116 @@ body {
   color: var(--text-primary);
   font: inherit;
   font-size: 0.92rem;
+}
+
+.picker-group-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--accent-gold);
+  margin-block-start: 0.45rem;
+}
+
+.mini-keypad-modes {
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+}
+
+.picker-key-cycle {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(245, 185, 66, 0.2));
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.cycle-builder {
+  padding: 0.75rem;
+  border-radius: 12px;
+  background: var(--bg-input);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.cycle-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  min-block-size: 34px;
+  align-items: center;
+}
+
+.cycle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.24rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cycle-palette {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.cycle-swatch-btn {
+  aspect-ratio: 1;
+  min-block-size: 34px;
+  border-radius: 8px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+}
+
+.cycle-swatch-btn:active {
+  transform: scale(0.92);
+}
+
+.cycle-speed-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.cycle-speed-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.cycle-speed-controls input[type="range"] {
+  flex: 1 1 auto;
+  accent-color: var(--accent-cyan);
+}
+
+.cycle-speed-controls input[type="number"] {
+  inline-size: 5.5rem;
+  text-align: center;
+  font-family: var(--font-mono);
+  direction: ltr;
+}
+
+.cycle-presets {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.cycle-dots-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.cycle-dot-mini {
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
 }
 
 .trans-settings-grid {
