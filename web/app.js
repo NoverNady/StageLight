@@ -136,9 +136,9 @@
       this.preDimBeforeOff = true;
       this.mapping = { right: 1, center: 2, left: 3 };
       this.boards = [
-        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.4.0', otaState: 'IDLE', otaDetail: '' },
-        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.4.0', otaState: 'IDLE', otaDetail: '' },
-        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.4.0', otaState: 'IDLE', otaDetail: '' }
+        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.4.1', otaState: 'IDLE', otaDetail: '' },
+        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.4.1', otaState: 'IDLE', otaDetail: '' },
+        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.4.1', otaState: 'IDLE', otaDetail: '' }
       ];
       this.otaConfig = {
         staSsid: 'TheaterWiFi',
@@ -963,8 +963,6 @@
     cueMin:           document.getElementById('cue-min'),
     cueSec:           document.getElementById('cue-sec'),
     cueLabel:         document.getElementById('cue-label'),
-    cueTransitionWrap:document.getElementById('cue-transition-wrap'),
-    cueTransition:    document.getElementById('cue-transition'),
     cueModeSpeedWrap: document.getElementById('cue-mode-speed-wrap'),
     cueModeSpeed:     document.getElementById('cue-mode-speed'),
     pickerSwatch:     document.getElementById('picker-selected-swatch'),
@@ -1363,7 +1361,6 @@
       dom.pickerName.textContent = k.sub ? `${k.name} (${k.sub})` : k.name;
     }
 
-    dom.cueTransitionWrap.hidden = isCustom || isBuiltInMode;
     dom.cueModeSpeedWrap.hidden  = !isBuiltInMode;
     dom.cueCycleWrap.hidden      = !isCustom;
 
@@ -1616,7 +1613,6 @@
     dom.cueMin.value = String(Math.floor(totalSec / 60));
     dom.cueSec.value = String(totalSec % 60);
     dom.cueLabel.value = cue.label || '';
-    dom.cueTransition.value = String(Number(cue.transition) || 0);
     dom.cueModeSpeed.value = String(Number(cue.modeSpeedSteps) || 0);
     if (cue.keyIdx === KEY_CUSTOM_CYCLE) {
       appState.cycleColors = Array.isArray(cue.cycleColors) ? [...cue.cycleColors] : [4, 6];
@@ -1640,7 +1636,6 @@
     dom.btnCueSubmit.querySelector('span').textContent = 'إضافة إلى الجدول';
     dom.btnCueCancel.hidden = true;
     dom.cueLabel.value = '';
-    dom.cueTransition.value = '0';
     dom.cueModeSpeed.value = '0';
   }
 
@@ -1660,7 +1655,7 @@
       timeMs,
       mask: appState.selectedMask & 0x07,
       keyIdx: appState.pickerKeyIdx,
-      transition: Math.max(0, Math.min(2, parseInt(dom.cueTransition.value, 10) || 0)),
+      transition: 0,
       label
     };
 
