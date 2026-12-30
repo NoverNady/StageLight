@@ -107,8 +107,8 @@ static unsigned long irRequiredGapMs = IR_GUARD_GAP_MS;
 static bool          irHasSentOnce   = false;
 
 // Heartbeat, Master dead-link watchdog & Wi-Fi reconnection tracking
-static const unsigned long MASTER_SILENCE_TIMEOUT_MS = 10000UL;
-static const unsigned long WIFI_RECONNECT_RETRY_MS   = 6000UL;
+static const unsigned long MASTER_SILENCE_TIMEOUT_MS = 4500UL; // 3 missed HBs (1.5s each)
+static const unsigned long WIFI_RECONNECT_RETRY_MS   = 3000UL; // Fast 3s AP retry for live shows
 static unsigned long lastHbMs         = 0;
 static unsigned long lastMasterRxMs   = 0;
 static bool          wasConnected     = false;
@@ -519,9 +519,9 @@ static void maintainWiFi() {
     sendHeartbeat();
   } else if (connected && wasConnected) {
     // Watchdog: if Master was power-cycled, ESP8266 may stay stuck on a stale
-    // association without seeing Deauth. Force clean re-scan if silent > 10s!
+    // association without seeing Deauth. Force clean re-scan if silent > 4.5s!
     if ((now - lastMasterRxMs) >= MASTER_SILENCE_TIMEOUT_MS) {
-      forceCleanWifiReconnect("Master silent >10s");
+      forceCleanWifiReconnect("Master silent >4.5s");
     }
   } else if (!connected) {
     if (wasConnected) {

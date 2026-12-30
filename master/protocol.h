@@ -11,7 +11,7 @@
 // ============================================================================
 // Firmware Versioning
 // ============================================================================
-#define FW_VERSION                "1.3.2"
+#define FW_VERSION                "1.3.3"
 #define MASTER_FW_VERSION         FW_VERSION
 #define SLAVE_FW_VERSION          FW_VERSION
 #define FW_VERSION_MAX_LEN        16
@@ -38,7 +38,7 @@
 // Heartbeat & IR timing constants
 // NOTE: An NEC 32-bit frame takes ~67.5ms to transmit; cooldowns are measured
 // strictly AFTER irsend.sendNEC() finishes so receivers have full recovery time.
-#define SLAVE_HB_INTERVAL_MS      2000UL
+#define SLAVE_HB_INTERVAL_MS      1500UL
 #define SLAVE_OFFLINE_TIMEOUT_MS  6000UL
 #define IR_GUARD_GAP_MS           160UL  // Recovery gap after normal IR commands
 #define IR_POST_ON_GAP_MS         140UL  // Tighter post-ON wake-up gap to minimize Red flash
