@@ -1,12 +1,12 @@
 {
-  "version": "1.4.1",
-  "notes": "ui(v1.4.1): remove transition type field from timeline cue form",
+  "version": "1.4.2",
+  "notes": "ui(v1.4.2): calm dark mobile-first theater console redesign",
   "master": {
-    "version": "1.4.1",
-    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.1/master.bin"
+    "version": "1.4.2",
+    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.2/master.bin"
   },
   "slave": {
-    "version": "1.4.1",
-    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.1/slave.bin"
+    "version": "1.4.2",
+    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.2/slave.bin"
   }
 }
