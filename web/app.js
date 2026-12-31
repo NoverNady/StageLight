@@ -18,7 +18,7 @@
     { idx: 4,  name: 'أحمر',        sub: 'R',       type: 'color',  hex: '#ef4444', darkText: false },
     { idx: 5,  name: 'أخضر',        sub: 'G',       type: 'color',  hex: '#22c55e', darkText: true  },
     { idx: 6,  name: 'أزرق',        sub: 'B',       type: 'color',  hex: '#2563eb', darkText: false },
-    { idx: 7,  name: 'أبيض',        sub: 'W',       type: 'color',  hex: '#f8fafc', darkText: true  },
+    { idx: 7,  name: 'أبيض',        sub: 'W',       type: 'color',  hex: '#e6ebf2', darkText: true  },
     { idx: 8,  name: 'أحمر برتقالي', sub: '',       type: 'color',  hex: '#f94f2c', darkText: false },
     { idx: 9,  name: 'أخضر فاتح',   sub: '',        type: 'color',  hex: '#4ade80', darkText: true  },
     { idx: 10, name: 'أزرق داكن',   sub: '',        type: 'color',  hex: '#1d4ed8', darkText: false },
@@ -48,6 +48,11 @@
     2: 'Slave #2 (NodeMCU)',
     3: 'Slave #3 (NodeMCU)'
   };
+
+  const BOARD_SHORT = { 1: 'ماستر #1', 2: 'سليف #2', 3: 'سليف #3' };
+  const LIVE_COLOR_KEYS = [4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 16, 17, 18, 20, 21, 22];
+  const LIVE_TOP_KEYS   = [3, 2, 1, 0];
+  const LIVE_MODE_KEYS  = [11, 15, 19, 23];
 
   const MAX_CUES = 100;
   const KEY_CUSTOM_CYCLE = 250;
@@ -136,9 +141,9 @@
       this.preDimBeforeOff = true;
       this.mapping = { right: 1, center: 2, left: 3 };
       this.boards = [
-        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.4.1', otaState: 'IDLE', otaDetail: '' },
-        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.4.1', otaState: 'IDLE', otaDetail: '' },
-        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.4.1', otaState: 'IDLE', otaDetail: '' }
+        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.4.2', otaState: 'IDLE', otaDetail: '' },
+        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.4.2', otaState: 'IDLE', otaDetail: '' },
+        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.4.2', otaState: 'IDLE', otaDetail: '' }
       ];
       this.otaConfig = {
         staSsid: 'TheaterWiFi',
@@ -928,20 +933,22 @@
   const dom = {
     connBadge:        document.getElementById('connection-badge'),
     connText:         document.getElementById('connection-text'),
-    selectedSummary:  document.getElementById('selected-summary'),
+    stageSection:     document.getElementById('stage-section'),
+    timelineStageMini:document.getElementById('timeline-stage-mini'),
     curtainCards:     Array.from(document.querySelectorAll('.curtain-card')),
-    miniToggles:      Array.from(document.querySelectorAll('.mini-curtain-toggle')),
-    btnSelectAll:     document.getElementById('btn-select-all'),
-    btnSelectNone:    document.getElementById('btn-select-none'),
+    miniToggles:      Array.from(document.querySelectorAll('.mini-curtain-toggle[data-slot-toggle]')),
+    btnToggleAll:     document.getElementById('btn-toggle-all'),
     btnQuickOn:       document.getElementById('btn-quick-on'),
+    btnQuickOff:      document.getElementById('btn-quick-off'),
     btnBlackout:      document.getElementById('btn-blackout'),
 
-    tablist:          document.querySelector('[role="tablist"]'),
-    tabs:             Array.from(document.querySelectorAll('[role="tab"]')),
+    tablist:          document.querySelector('.tablist'),
+    tabs:             Array.from(document.querySelectorAll('.tablist [role="tab"]')),
     panels:           Array.from(document.querySelectorAll('[role="tabpanel"]')),
 
-    liveTargetHint:   document.getElementById('live-target-hint'),
-    liveKeypad:       document.getElementById('live-keypad'),
+    livePadTop:       document.getElementById('live-pad-top'),
+    livePadColors:    document.getElementById('live-pad-colors'),
+    livePadModes:     document.getElementById('live-pad-modes'),
 
     playbackPill:     document.getElementById('playback-state-pill'),
     showClock:        document.getElementById('show-clock'),
@@ -956,9 +963,11 @@
     seekSec:          document.getElementById('seek-sec'),
     btnSeekGo:        document.getElementById('btn-seek-go'),
 
-    cueFormDetails:   document.getElementById('cue-form-details'),
+    btnOpenCueSheet:  document.getElementById('btn-open-cue-sheet'),
+    cueSheetDialog:   document.getElementById('cue-sheet-dialog'),
+    btnSheetClose:    document.getElementById('btn-sheet-close'),
+    btnSheetAll:      document.getElementById('btn-sheet-all'),
     cueFormTitle:     document.getElementById('cue-form-title'),
-    cueFormTarget:    document.getElementById('cue-form-target-badge'),
     cueForm:          document.getElementById('cue-form'),
     cueMin:           document.getElementById('cue-min'),
     cueSec:           document.getElementById('cue-sec'),
@@ -967,9 +976,16 @@
     cueModeSpeed:     document.getElementById('cue-mode-speed'),
     pickerSwatch:     document.getElementById('picker-selected-swatch'),
     pickerName:       document.getElementById('picker-selected-name'),
-    cueKeyPicker:     document.getElementById('cue-key-picker'),
-    cueModePicker:    document.getElementById('cue-mode-picker'),
-    cueCycleWrap:     document.getElementById('cue-cycle-wrap'),
+    cueCatBtns:       Array.from(document.querySelectorAll('[data-cue-cat]')),
+    cueCatPanes: {
+      colors: document.getElementById('cue-cat-colors'),
+      modes:  document.getElementById('cue-cat-modes'),
+      cycle:  document.getElementById('cue-cat-cycle'),
+      power:  document.getElementById('cue-cat-power')
+    },
+    cueColorGrid:     document.getElementById('cue-color-grid'),
+    cueModeGrid:      document.getElementById('cue-mode-grid'),
+    cuePowerGrid:     document.getElementById('cue-power-grid'),
     btnCycleClear:    document.getElementById('btn-cycle-clear'),
     cycleChips:       document.getElementById('cycle-selected-chips'),
     cyclePalette:     document.getElementById('cycle-color-palette'),
@@ -978,6 +994,10 @@
     cycleSpeedLabel:  document.getElementById('cycle-speed-label'),
     btnCueSubmit:     document.getElementById('btn-cue-submit'),
     btnCueCancel:     document.getElementById('btn-cue-cancel'),
+
+    otaModeBtns:      Array.from(document.querySelectorAll('[data-ota-mode]')),
+    otaPaneCloud:     document.getElementById('ota-pane-cloud'),
+    otaPaneLocal:     document.getElementById('ota-pane-local'),
 
     cueCountBadge:    document.getElementById('cue-count-badge'),
     unsavedBadge:     document.getElementById('unsaved-badge'),
@@ -1088,10 +1108,13 @@
       }
     });
 
+    if (dom.stageSection) {
+      dom.stageSection.hidden = targetTab.id !== 'tab-live';
+    }
+
     if (focusTab) {
       targetTab.focus();
     }
-    targetTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   function initTabs() {
@@ -1131,12 +1154,15 @@
       btn.setAttribute('aria-pressed', String(selected));
     });
 
-    const summary = maskToNames(mask);
-    dom.selectedSummary.textContent = `المحدد: ${summary}`;
-    dom.cueFormTarget.textContent = `الهدف: ${summary}`;
-    dom.liveTargetHint.textContent = mask === 0
-      ? 'اختر ستارة واحدة على الأقل من المسرح أعلاه لإرسال الأوامر.'
-      : `تُطبَّق الأوامر فوراً على: ${summary}`;
+    const allSelected = mask === 7;
+    if (dom.btnToggleAll) {
+      dom.btnToggleAll.classList.toggle('is-active', allSelected);
+      dom.btnToggleAll.setAttribute('aria-pressed', String(allSelected));
+      dom.btnToggleAll.textContent = allSelected ? 'إلغاء الكل' : 'تحديد الكل';
+    }
+    if (dom.btnSheetAll) {
+      dom.btnSheetAll.setAttribute('aria-pressed', String(allSelected));
+    }
   }
 
   function toggleSlot(slotIdx) {
@@ -1166,126 +1192,155 @@
 
     state.curtains.forEach((curtain, idx) => {
       const card = dom.curtainCards[idx];
-      if (!card) return;
+      let activeHex = '#263044';
+      let stateText = 'مطفأ';
 
-      // Online indicator & board tag
-      const onlineEl = card.querySelector('.curtain-online');
-      const onlineLbl = card.querySelector('.online-label');
-      const boardTag = card.querySelector('.curtain-board-tag');
-      const stateBadge = card.querySelector('.curtain-state-badge');
-
-      onlineEl.dataset.online = String(Boolean(curtain.online));
-      onlineLbl.textContent = curtain.online ? 'متصل' : 'غير متصل';
-      boardTag.textContent = `#${curtain.boardId}`;
-
-      // Clear previous mode animation classes
-      card.classList.remove('is-on', 'mode-flash', 'mode-strobe', 'mode-fade', 'mode-smooth');
-
-      if (!curtain.power) {
-        card.style.setProperty('--curtain-color', '#1a1f30');
-        card.style.removeProperty('--curtain-dim-opacity');
-        stateBadge.textContent = 'مطفأ';
-      } else {
-        card.classList.add('is-on');
-        const maxSteps = Math.max(2, Number(state.dimSteps) || 4);
-        const dimLvl = (curtain.dimLevel !== undefined) ? Number(curtain.dimLevel) : maxSteps;
-        const opacity = (0.28 + (Math.max(0, Math.min(maxSteps, dimLvl)) / maxSteps) * 0.66).toFixed(2);
-        card.style.setProperty('--curtain-dim-opacity', opacity);
+      if (curtain.power) {
         if (curtain.modeKey >= 0 && KEYS[curtain.modeKey]) {
-          const mk = KEYS[curtain.modeKey];
-          card.style.setProperty('--curtain-color', mk.hex || '#38bdf8');
-          if (mk.modeClass) card.classList.add(mk.modeClass);
-          stateBadge.textContent = mk.name;
+          activeHex = KEYS[curtain.modeKey].hex || '#38bdf8';
+          stateText = KEYS[curtain.modeKey].name;
         } else {
           const ck = KEYS[curtain.colorKey] || KEYS[7];
-          card.style.setProperty('--curtain-color', ck.hex || '#f8fafc');
-          stateBadge.textContent = ck.name;
+          activeHex = ck.hex || '#e6ebf2';
+          stateText = ck.name;
+        }
+      }
+
+      if (card) {
+        const dotEl = card.querySelector('.online-dot');
+        const boardTag = card.querySelector('.curtain-board-tag');
+        const stateBadge = card.querySelector('.curtain-state-badge');
+
+        if (dotEl) {
+          dotEl.dataset.online = String(Boolean(curtain.online));
+          dotEl.setAttribute('aria-label', curtain.online ? 'متصل' : 'غير متصل');
+        }
+        if (boardTag) boardTag.textContent = `#${curtain.boardId}`;
+
+        card.classList.remove('is-on', 'mode-flash', 'mode-strobe', 'mode-fade', 'mode-smooth');
+
+        if (!curtain.power) {
+          card.style.setProperty('--curtain-color', '#263044');
+          card.style.removeProperty('--curtain-dim-opacity');
+        } else {
+          card.classList.add('is-on');
+          const maxSteps = Math.max(2, Number(state.dimSteps) || 4);
+          const dimLvl = (curtain.dimLevel !== undefined) ? Number(curtain.dimLevel) : maxSteps;
+          const opacity = (0.32 + (Math.max(0, Math.min(maxSteps, dimLvl)) / maxSteps) * 0.68).toFixed(2);
+          card.style.setProperty('--curtain-dim-opacity', opacity);
+          card.style.setProperty('--curtain-color', activeHex);
+          if (curtain.modeKey >= 0 && KEYS[curtain.modeKey] && KEYS[curtain.modeKey].modeClass) {
+            card.classList.add(KEYS[curtain.modeKey].modeClass);
+          }
+        }
+        if (stateBadge) stateBadge.textContent = stateText;
+      }
+
+      // Update slim 1-line live curtain indicator inside Timeline player card
+      if (dom.timelineStageMini) {
+        const mini = dom.timelineStageMini.querySelector(`[data-mini-slot="${idx}"]`);
+        if (mini) {
+          const dot = mini.querySelector('.swatch-dot');
+          const val = mini.querySelector('.mini-strip-val');
+          if (dot) dot.style.background = curtain.power ? activeHex : '#263044';
+          if (val) val.textContent = stateText;
         }
       }
     });
   }
 
   // ==========================================================================
-  // Build 24-Key Live Keypad & Cue Picker
+  // Build 3-Section Live Pad & Segmented Sheet Cue Picker
   // ==========================================================================
+  function makePadButton(k, extraClass = '') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `pad-key ${extraClass}`.trim();
+    btn.dataset.keyIdx = String(k.idx);
+    if (k.type === 'color') {
+      btn.style.background = k.hex;
+      btn.style.color = k.darkText ? '#0f172a' : '#ffffff';
+    } else if (k.type === 'on') {
+      btn.classList.add('pad-key-on');
+    } else if (k.type === 'off') {
+      btn.classList.add('pad-key-off');
+    } else if (k.type === 'mode') {
+      btn.classList.add('pad-key-mode');
+    }
+    btn.textContent = k.name;
+    btn.addEventListener('click', () => handleLiveKeyPress(k.idx));
+    return btn;
+  }
+
   function buildLiveKeypad() {
-    const frag = document.createDocumentFragment();
-    KEYS.forEach((k) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'ir-key-btn';
-      btn.dataset.keyIdx = String(k.idx);
+    const topFrag = document.createDocumentFragment();
+    LIVE_TOP_KEYS.forEach((idx) => topFrag.appendChild(makePadButton(KEYS[idx])));
+    dom.livePadTop.replaceChildren(topFrag);
 
-      if (k.type === 'color') {
-        btn.style.background = k.hex;
-        btn.style.color = k.darkText ? '#0f172a' : '#ffffff';
-      } else if (k.type === 'mode') {
-        btn.classList.add('ir-key-mode');
-      } else if (k.type === 'off') {
-        btn.classList.add('ir-key-power-off');
-      } else if (k.type === 'on') {
-        btn.classList.add('ir-key-power-on');
-      } else {
-        btn.classList.add('ir-key-bright');
-      }
+    const colFrag = document.createDocumentFragment();
+    LIVE_COLOR_KEYS.forEach((idx) => colFrag.appendChild(makePadButton(KEYS[idx], 'pad-key-color')));
+    dom.livePadColors.replaceChildren(colFrag);
 
-      const mainSpan = document.createElement('span');
-      mainSpan.textContent = k.name;
-      btn.appendChild(mainSpan);
+    const modeFrag = document.createDocumentFragment();
+    LIVE_MODE_KEYS.forEach((idx) => modeFrag.appendChild(makePadButton(KEYS[idx])));
+    dom.livePadModes.replaceChildren(modeFrag);
+  }
 
-      if (k.sub) {
-        const subSpan = document.createElement('span');
-        subSpan.className = 'ir-key-sub';
-        subSpan.textContent = k.sub;
-        btn.appendChild(subSpan);
-      }
-
-      btn.addEventListener('click', () => handleLiveKeyPress(k.idx));
-      frag.appendChild(btn);
+  function activateCueCategory(cat, autoSelectKey = false) {
+    dom.cueCatBtns.forEach((btn) => {
+      const active = btn.dataset.cueCat === cat;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
     });
-    dom.liveKeypad.replaceChildren(frag);
+    Object.entries(dom.cueCatPanes).forEach(([name, pane]) => {
+      if (pane) pane.hidden = name !== cat;
+    });
+
+    if (autoSelectKey) {
+      if (cat === 'cycle') {
+        setPickerKey(KEY_CUSTOM_CYCLE, false);
+      } else if (cat === 'modes' && !isModeKey(appState.pickerKeyIdx)) {
+        setPickerKey(11, false);
+      } else if (cat === 'colors' && !isColorKey(appState.pickerKeyIdx)) {
+        setPickerKey(6, false);
+      } else if (cat === 'power' && !LIVE_TOP_KEYS.includes(appState.pickerKeyIdx)) {
+        setPickerKey(3, false);
+      }
+    }
   }
 
   function buildCueKeyPicker() {
-    const colorFrag = document.createDocumentFragment();
-    const modeFrag = document.createDocumentFragment();
-
-    const makePickBtn = (idx, name, hex, extraClass = '') => {
+    const makeSheetPickBtn = (k) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.role = 'radio';
-      btn.className = `picker-key ${extraClass}`.trim();
-      btn.dataset.pickKey = String(idx);
-      btn.setAttribute('aria-checked', String(idx === appState.pickerKeyIdx));
-      const dot = document.createElement('span');
-      dot.className = 'swatch-dot';
-      dot.style.background = hex || '#64748b';
-      btn.appendChild(dot);
-      const lbl = document.createElement('span');
-      lbl.textContent = name;
-      btn.appendChild(lbl);
-      btn.addEventListener('click', () => setPickerKey(idx));
+      btn.className = 'picker-key';
+      btn.dataset.pickKey = String(k.idx);
+      btn.setAttribute('aria-checked', String(k.idx === appState.pickerKeyIdx));
+      if (k.type === 'color') {
+        btn.style.background = k.hex;
+        btn.style.color = k.darkText ? '#0f172a' : '#ffffff';
+      } else if (k.type === 'on') {
+        btn.classList.add('pad-key-on');
+      } else if (k.type === 'off') {
+        btn.classList.add('pad-key-off');
+      }
+      btn.textContent = k.name;
+      btn.addEventListener('click', () => setPickerKey(k.idx, false));
       return btn;
     };
 
-    KEYS.forEach((k) => {
-      if (k.type === 'mode') {
-        modeFrag.appendChild(makePickBtn(k.idx, `${k.name} (${k.sub})`, k.hex));
-      } else {
-        colorFrag.appendChild(makePickBtn(k.idx, k.name, k.hex));
-      }
-    });
+    const colFrag = document.createDocumentFragment();
+    LIVE_COLOR_KEYS.forEach((idx) => colFrag.appendChild(makeSheetPickBtn(KEYS[idx])));
+    dom.cueColorGrid.replaceChildren(colFrag);
 
-    // Add Custom Multi-Color Cycle action under Modes
-    modeFrag.appendChild(makePickBtn(
-      KEY_CUSTOM_CYCLE,
-      'تبديل ألوان مخصص',
-      'conic-gradient(#ef4444, #facc15, #22c55e, #2563eb, #ef4444)',
-      'picker-key-cycle'
-    ));
+    const modeFrag = document.createDocumentFragment();
+    LIVE_MODE_KEYS.forEach((idx) => modeFrag.appendChild(makeSheetPickBtn(KEYS[idx])));
+    dom.cueModeGrid.replaceChildren(modeFrag);
 
-    dom.cueKeyPicker.replaceChildren(colorFrag);
-    dom.cueModePicker.replaceChildren(modeFrag);
+    const pwrFrag = document.createDocumentFragment();
+    LIVE_TOP_KEYS.forEach((idx) => pwrFrag.appendChild(makeSheetPickBtn(KEYS[idx])));
+    dom.cuePowerGrid.replaceChildren(pwrFrag);
 
     // Build 16-color swatch palette for Custom Cycle builder
     const palFrag = document.createDocumentFragment();
@@ -1310,7 +1365,7 @@
     });
     dom.cyclePalette.replaceChildren(palFrag);
     renderCycleChips();
-    setPickerKey(appState.pickerKeyIdx);
+    setPickerKey(appState.pickerKeyIdx, true);
   }
 
   function renderCycleChips() {
@@ -1347,24 +1402,28 @@
     dom.cycleSpeedLabel.textContent = `كل ${(clamped / 1000).toFixed(2)} ث`;
   }
 
-  function setPickerKey(keyIdx) {
+  function setPickerKey(keyIdx, syncTab = true) {
     appState.pickerKeyIdx = keyIdx;
     const isCustom = keyIdx === KEY_CUSTOM_CYCLE;
     const isBuiltInMode = !isCustom && isModeKey(keyIdx);
 
     if (isCustom) {
       dom.pickerSwatch.style.background = 'conic-gradient(#ef4444, #facc15, #22c55e, #2563eb, #ef4444)';
-      dom.pickerName.textContent = 'تبديل ألوان مخصص (Custom Cycle)';
+      dom.pickerName.textContent = 'تبديل ألوان مخصص';
     } else {
       const k = KEYS[keyIdx] || KEYS[6];
       dom.pickerSwatch.style.background = k.hex || '#64748b';
-      dom.pickerName.textContent = k.sub ? `${k.name} (${k.sub})` : k.name;
+      dom.pickerName.textContent = k.name;
     }
 
-    dom.cueModeSpeedWrap.hidden  = !isBuiltInMode;
-    dom.cueCycleWrap.hidden      = !isCustom;
+    if (syncTab) {
+      if (isCustom) activateCueCategory('cycle', false);
+      else if (isBuiltInMode) activateCueCategory('modes', false);
+      else if (isColorKey(keyIdx)) activateCueCategory('colors', false);
+      else activateCueCategory('power', false);
+    }
 
-    document.querySelectorAll('#cue-key-picker .picker-key, #cue-mode-picker .picker-key').forEach((btn) => {
+    document.querySelectorAll('.cue-sheet .picker-key').forEach((btn) => {
       btn.setAttribute('aria-checked', String(Number(btn.dataset.pickKey) === keyIdx));
     });
   }
@@ -1456,7 +1515,7 @@
   }
 
   function renderCueList() {
-    dom.cueCountBadge.textContent = `${appState.cues.length} / ${MAX_CUES}`;
+    dom.cueCountBadge.textContent = `${appState.cues.length}/${MAX_CUES}`;
     dom.unsavedBadge.hidden = !appState.cuesDirty;
     dom.cueEmpty.hidden = appState.cues.length > 0;
 
@@ -1475,13 +1534,13 @@
         else if (nextIdx === -1 || idx < nextIdx) li.classList.add('is-passed');
       }
 
-      // Timestamp badge
+      // Lead: Time pill + 3 mini curtain squares
+      const lead = document.createElement('div');
+      lead.className = 'cue-lead';
       const timeBadge = document.createElement('span');
       timeBadge.className = 'cue-time-badge';
       timeBadge.textContent = formatTimeMs(cue.timeMs);
-      li.appendChild(timeBadge);
 
-      // Mini 3-curtain icon (Right, Center, Left)
       const miniStage = document.createElement('span');
       miniStage.className = 'mini-stage-icon';
       miniStage.setAttribute('aria-label', `الستائر: ${maskToNames(cue.mask)}`);
@@ -1489,16 +1548,14 @@
         const bar = document.createElement('span');
         bar.className = slotIdx === 1 ? 'mini-screen mini-center' : 'mini-screen';
         if (cue.mask & (1 << slotIdx)) {
-          bar.classList.add('active');
-          const cHex = k.hex || '#f5b942';
-          bar.style.background = cHex;
-          bar.style.color = cHex;
+          bar.style.background = k.hex || '#e5a93c';
         }
         miniStage.appendChild(bar);
       });
-      li.appendChild(miniStage);
+      lead.append(timeBadge, miniStage);
+      li.appendChild(lead);
 
-      // Action & note details
+      // Middle: Color dot(s) + action title + speed badge + truncated note
       const details = document.createElement('div');
       details.className = 'cue-details';
 
@@ -1511,17 +1568,17 @@
         cue.cycleColors.forEach((ck) => {
           const d = document.createElement('span');
           d.className = 'cycle-dot-mini';
-          d.style.background = (KEYS[ck] || KEYS[7]).hex || '#fff';
+          d.style.background = (KEYS[ck] || KEYS[7]).hex || '#e6ebf2';
           dotsWrap.appendChild(d);
         });
         actionLine.appendChild(dotsWrap);
 
         const actionText = document.createElement('span');
-        actionText.textContent = `تبديل مخصص • ${maskToNames(cue.mask)}`;
+        actionText.textContent = 'تبديل مخصص';
         actionLine.appendChild(actionText);
 
         const spdBadge = document.createElement('span');
-        spdBadge.className = 'cue-trans-badge';
+        spdBadge.className = 'cue-badge-sm';
         const secStr = ((Number(cue.cycleIntervalMs) || 500) / 1000).toFixed(2).replace(/\.?0+$/, '');
         spdBadge.textContent = `كل ${secStr}ث`;
         actionLine.appendChild(spdBadge);
@@ -1532,23 +1589,15 @@
         actionLine.appendChild(swatch);
 
         const actionText = document.createElement('span');
-        actionText.textContent = `${k.name} • ${maskToNames(cue.mask)}`;
+        actionText.textContent = k.name;
         actionLine.appendChild(actionText);
 
         const spd = Number(cue.modeSpeedSteps) || 0;
         if (isModeKey(cue.keyIdx) && spd !== 0) {
           const spdBadge = document.createElement('span');
-          spdBadge.className = 'cue-trans-badge is-dip';
+          spdBadge.className = 'cue-badge-sm';
           spdBadge.textContent = `سرعة ${spd > 0 ? '+' + spd : spd}`;
           actionLine.appendChild(spdBadge);
-        } else {
-          const trIdx = Number(cue.transition) || 0;
-          if (trIdx > 0 && TRANSITION_META[trIdx]) {
-            const trBadge = document.createElement('span');
-            trBadge.className = trIdx === 2 ? 'cue-trans-badge is-dip' : 'cue-trans-badge';
-            trBadge.textContent = TRANSITION_META[trIdx].short;
-            actionLine.appendChild(trBadge);
-          }
         }
       }
       details.appendChild(actionLine);
@@ -1561,39 +1610,27 @@
       }
       li.appendChild(details);
 
-      // Row Quick Actions
+      // Left: Compact icon-only action buttons
       const actions = document.createElement('div');
       actions.className = 'cue-row-actions';
 
-      const btnTest = document.createElement('button');
-      btnTest.type = 'button';
-      btnTest.className = 'icon-btn';
-      btnTest.textContent = 'جرّب';
-      btnTest.setAttribute('aria-label', `جرّب الأمر عند ${formatTimeMs(cue.timeMs)}`);
-      btnTest.addEventListener('click', () => testCue(cue));
+      const makeIconBtn = (symbol, label, cls, handler) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `icon-btn ${cls}`.trim();
+        b.textContent = symbol;
+        b.title = label;
+        b.setAttribute('aria-label', label);
+        b.addEventListener('click', handler);
+        return b;
+      };
 
-      const btnSeek = document.createElement('button');
-      btnSeek.type = 'button';
-      btnSeek.className = 'icon-btn';
-      btnSeek.textContent = 'ابدأ';
-      btnSeek.setAttribute('aria-label', `ابدأ العرض من ${formatTimeMs(cue.timeMs)}`);
-      btnSeek.addEventListener('click', () => seekToCue(cue.timeMs));
-
-      const btnEdit = document.createElement('button');
-      btnEdit.type = 'button';
-      btnEdit.className = 'icon-btn';
-      btnEdit.textContent = 'تعديل';
-      btnEdit.setAttribute('aria-label', `تعديل الأمر عند ${formatTimeMs(cue.timeMs)}`);
-      btnEdit.addEventListener('click', () => beginEditCue(idx));
-
-      const btnDel = document.createElement('button');
-      btnDel.type = 'button';
-      btnDel.className = 'icon-btn icon-btn-del';
-      btnDel.textContent = 'حذف';
-      btnDel.setAttribute('aria-label', `حذف الأمر عند ${formatTimeMs(cue.timeMs)}`);
-      btnDel.addEventListener('click', () => deleteCue(idx));
-
-      actions.append(btnTest, btnSeek, btnEdit, btnDel);
+      actions.append(
+        makeIconBtn('▶', `جرّب الأمر عند ${formatTimeMs(cue.timeMs)}`, '', () => testCue(cue)),
+        makeIconBtn('⏭', `ابدأ العرض من ${formatTimeMs(cue.timeMs)}`, '', () => seekToCue(cue.timeMs)),
+        makeIconBtn('✎', `تعديل الأمر عند ${formatTimeMs(cue.timeMs)}`, '', () => beginEditCue(idx)),
+        makeIconBtn('🗑', `حذف الأمر عند ${formatTimeMs(cue.timeMs)}`, 'icon-btn-del', () => deleteCue(idx))
+      );
       li.appendChild(actions);
 
       frag.appendChild(li);
@@ -1603,8 +1640,20 @@
   }
 
   // ==========================================================================
-  // Cue CRUD, Save, JSON Export & Import
+  // Cue Bottom Sheet & CRUD
   // ==========================================================================
+  function openNewCueSheet() {
+    resetCueForm();
+    if (appState.selectedMask === 0) appState.selectedMask = 7;
+    updateSelectionUI();
+    setPickerKey(appState.pickerKeyIdx, true);
+    dom.cueSheetDialog.showModal();
+  }
+
+  function closeCueSheet() {
+    if (dom.cueSheetDialog.open) dom.cueSheetDialog.close();
+  }
+
   function beginEditCue(idx) {
     const cue = appState.cues[idx];
     if (!cue) return;
@@ -1621,20 +1670,17 @@
     }
     appState.selectedMask = cue.mask;
     updateSelectionUI();
-    setPickerKey(cue.keyIdx);
+    setPickerKey(cue.keyIdx, true);
 
     dom.cueFormTitle.textContent = `تعديل الأمر (${formatTimeMs(cue.timeMs)})`;
     dom.btnCueSubmit.querySelector('span').textContent = 'حفظ التعديل';
-    dom.btnCueCancel.hidden = false;
-    if (dom.cueFormDetails) dom.cueFormDetails.open = true;
-    dom.cueForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    dom.cueSheetDialog.showModal();
   }
 
   function resetCueForm() {
     appState.editingIndex = -1;
-    dom.cueFormTitle.textContent = 'إضافة أمر مجدول';
-    dom.btnCueSubmit.querySelector('span').textContent = 'إضافة إلى الجدول';
-    dom.btnCueCancel.hidden = true;
+    dom.cueFormTitle.textContent = 'أمر مجدول جديد';
+    dom.btnCueSubmit.querySelector('span').textContent = 'حفظ الأمر';
     dom.cueLabel.value = '';
     dom.cueModeSpeed.value = '0';
   }
@@ -1688,6 +1734,7 @@
     appState.cues = sortCuesStable(appState.cues);
     appState.cuesDirty = true;
     resetCueForm();
+    closeCueSheet();
     // Keep user's exact MM:SS timestamp (no automatic +5s increment)
     renderCueList();
   }
@@ -1827,18 +1874,18 @@
     const rep = board.reportedFamily || '';
     if (board.id === 1) {
       el.classList.add('is-synced');
-      el.textContent = `مؤكد على الماستر: 0x${board.family}`;
+      el.textContent = `0x${board.family} ✓`;
     } else if (!board.online) {
-      el.textContent = 'اللوحة غير متصلة';
+      el.textContent = 'غير متصل';
     } else if (!rep) {
       el.classList.add('is-mismatch');
-      el.textContent = 'بانتظار تأكيد اللوحة (جارٍ المزامنة)...';
+      el.textContent = 'مزامنة...';
     } else if (board.familySynced || rep === board.family) {
       el.classList.add('is-synced');
-      el.textContent = `مؤكد من اللوحة: 0x${rep} ✓`;
+      el.textContent = `0x${rep} ✓`;
     } else {
       el.classList.add('is-mismatch');
-      el.textContent = `غير متطابق (اللوحة على 0x${rep}) — جارٍ المزامنة...`;
+      el.textContent = `على 0x${rep}`;
     }
   }
 
@@ -1857,17 +1904,12 @@
       appState.configInitialized = true;
       buildBoardConfigCards(state.boards);
     } else {
-      // Live-update online status, IP, and confirmed heartbeat family without clobbering radio edits
       state.boards.forEach((b) => {
-        const card = dom.boardsConfigList.querySelector(`[data-board-id="${b.id}"]`);
-        if (!card) return;
-        const badge = card.querySelector('.curtain-online');
-        const lbl = card.querySelector('.online-label');
-        const ipEl = card.querySelector('.board-ip');
-        const famSyncEl = card.querySelector('.family-sync-badge');
-        badge.dataset.online = String(Boolean(b.online));
-        lbl.textContent = b.online ? 'متصل' : 'غير متصل';
-        ipEl.textContent = b.ip || 'بانتظار الاتصال...';
+        const row = dom.boardsConfigList.querySelector(`[data-board-id="${b.id}"]`);
+        if (!row) return;
+        const dot = row.querySelector('.online-dot');
+        const famSyncEl = row.querySelector('.family-sync-badge');
+        if (dot) dot.dataset.online = String(Boolean(b.online));
         updateFamilySyncBadge(famSyncEl, b);
       });
     }
@@ -1876,40 +1918,29 @@
   function buildBoardConfigCards(boards) {
     const frag = document.createDocumentFragment();
     boards.forEach((b) => {
-      const card = document.createElement('div');
-      card.className = 'board-card';
-      card.dataset.boardId = String(b.id);
+      const row = document.createElement('div');
+      row.className = 'board-row';
+      row.dataset.boardId = String(b.id);
 
       const info = document.createElement('div');
-      info.className = 'board-info';
+      info.className = 'board-row-info';
 
-      const titleRow = document.createElement('div');
-      titleRow.className = 'board-title-row';
+      const dot = document.createElement('span');
+      dot.className = 'online-dot';
+      dot.dataset.online = String(Boolean(b.online));
 
       const strong = document.createElement('strong');
-      strong.textContent = BOARD_NAMES[b.id] || `Board #${b.id}`;
-      titleRow.appendChild(strong);
-
-      const online = document.createElement('span');
-      online.className = 'curtain-online';
-      online.dataset.online = String(Boolean(b.online));
-      online.innerHTML = `<span class="online-dot" aria-hidden="true"></span><span class="online-label">${b.online ? 'متصل' : 'غير متصل'}</span>`;
-      titleRow.appendChild(online);
-
-      const ip = document.createElement('span');
-      ip.className = 'board-ip';
-      ip.textContent = b.ip || 'بانتظار الاتصال...';
+      strong.textContent = BOARD_SHORT[b.id] || `#${b.id}`;
 
       const famSync = document.createElement('span');
       famSync.className = 'family-sync-badge';
       updateFamilySyncBadge(famSync, b);
 
-      info.append(titleRow, ip, famSync);
+      info.append(dot, strong, famSync);
 
       const controls = document.createElement('div');
-      controls.className = 'board-controls';
+      controls.className = 'board-row-actions';
 
-      // Family segmented radio control
       const seg = document.createElement('div');
       seg.className = 'family-seg';
       seg.setAttribute('role', 'radiogroup');
@@ -1928,14 +1959,14 @@
 
       const idBtn = document.createElement('button');
       idBtn.type = 'button';
-      idBtn.className = 'btn btn-secondary btn-sm';
-      idBtn.textContent = 'اختبار وميض';
+      idBtn.className = 'btn btn-secondary btn-xs';
+      idBtn.textContent = 'وميض';
       idBtn.setAttribute('aria-label', `اختبار وميض ${BOARD_NAMES[b.id]}`);
       idBtn.addEventListener('click', () => triggerIdentifyBoard(b.id));
 
       controls.append(seg, idBtn);
-      card.append(info, controls);
-      frag.appendChild(card);
+      row.append(info, controls);
+      frag.appendChild(row);
     });
     dom.boardsConfigList.replaceChildren(frag);
   }
@@ -2050,39 +2081,31 @@
     const jobActive = Boolean(status.job && status.job.active);
     dom.otaShowGuard.hidden = !showRunning;
 
-    // Board version & live OTA status tiles
+    // Compact 3-column board status summary strip
     const frag = document.createDocumentFragment();
     (status.boards || []).forEach((b) => {
       const tile = document.createElement('div');
-      tile.className = 'ota-board-tile';
+      tile.className = 'ota-strip-tile';
 
       const top = document.createElement('div');
-      top.className = 'ota-board-top';
-      const title = document.createElement('strong');
-      title.textContent = BOARD_NAMES[b.id] || `Board #${b.id}`;
-      const online = document.createElement('span');
-      online.className = 'curtain-online';
-      online.dataset.online = String(Boolean(b.online));
-      online.innerHTML = `<span class="online-dot" aria-hidden="true"></span><span class="online-label">${b.online ? 'متصل' : 'غير متصل'}</span>`;
-      top.append(title, online);
+      top.className = 'ota-strip-top';
+      const title = document.createElement('span');
+      title.textContent = `#${b.id}`;
+      const dot = document.createElement('span');
+      dot.className = 'online-dot';
+      dot.dataset.online = String(Boolean(b.online));
+      top.append(title, dot);
 
-      const meta = document.createElement('div');
-      meta.className = 'ota-board-meta';
-      const ver = document.createElement('span');
-      ver.className = 'badge-version';
+      const ver = document.createElement('div');
+      ver.className = 'ota-strip-ver';
       ver.textContent = `v${b.version || '?'}`;
 
       const stInfo = OTA_STATE_LABELS[b.otaState] || { text: b.otaState || 'جاهز', cls: '' };
-      const pill = document.createElement('span');
-      pill.className = `ota-state-pill ${stInfo.cls}`.trim();
-      pill.textContent = stInfo.text;
-      meta.append(ver, pill);
+      const stEl = document.createElement('div');
+      stEl.className = `ota-state-mini ${stInfo.cls.replace('ota-state-', 'is-')}`.trim();
+      stEl.textContent = b.online ? stInfo.text : 'غير متصل';
 
-      const detail = document.createElement('div');
-      detail.className = 'ota-detail-text';
-      detail.textContent = b.otaDetail || (b.online ? 'مستعد لاستقبال التحديثات' : 'غير متصل حالياً');
-
-      tile.append(top, meta, detail);
+      tile.append(top, ver, stEl);
       frag.appendChild(tile);
     });
     dom.otaBoardsGrid.replaceChildren(frag);
@@ -2402,6 +2425,11 @@
   // Wire All Events & Boot
   // ==========================================================================
   function wireEvents() {
+    // Connection badge tap -> show IP/mode info
+    dom.connBadge.addEventListener('click', () => {
+      showToast(IS_MOCK_MODE ? 'وضع المحاكاة المحلي (Mock Mode)' : 'متصل بالماستر: 192.168.4.1', 'info');
+    });
+
     // Stage curtains & mini toggles
     dom.curtainCards.forEach((card) => {
       card.addEventListener('click', () => toggleSlot(Number(card.dataset.slot)));
@@ -2410,15 +2438,16 @@
       btn.addEventListener('click', () => toggleSlot(Number(btn.dataset.slotToggle)));
     });
 
-    dom.btnSelectAll.addEventListener('click', () => {
-      appState.selectedMask = 7;
+    dom.btnToggleAll.addEventListener('click', () => {
+      appState.selectedMask = appState.selectedMask === 7 ? 0 : 7;
       updateSelectionUI();
     });
-    dom.btnSelectNone.addEventListener('click', () => {
-      appState.selectedMask = 0;
+    dom.btnSheetAll.addEventListener('click', () => {
+      appState.selectedMask = appState.selectedMask === 7 ? 0 : 7;
       updateSelectionUI();
     });
     dom.btnQuickOn.addEventListener('click', () => handleLiveKeyPress(3));
+    dom.btnQuickOff.addEventListener('click', () => handleLiveKeyPress(2));
     dom.btnBlackout.addEventListener('click', async () => {
       try {
         await api.sendCmd(7, 2);
@@ -2427,6 +2456,30 @@
       } catch (err) {
         showToast(`فشل إطفاء الكل: ${err.message}`, 'error');
       }
+    });
+
+    // Cue Bottom Sheet open/close + category tabs + backdrop fallback
+    dom.btnOpenCueSheet.addEventListener('click', openNewCueSheet);
+    dom.btnSheetClose.addEventListener('click', closeCueSheet);
+    dom.cueSheetDialog.addEventListener('click', (e) => {
+      if (e.target === dom.cueSheetDialog) closeCueSheet();
+    });
+    dom.cueCatBtns.forEach((btn) => {
+      btn.addEventListener('click', () => activateCueCategory(btn.dataset.cueCat, true));
+    });
+
+    // OTA Cloud/Local segmented switch
+    dom.otaModeBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.otaMode;
+        dom.otaModeBtns.forEach((b) => {
+          const active = b.dataset.otaMode === mode;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
+        dom.otaPaneCloud.hidden = mode !== 'cloud';
+        dom.otaPaneLocal.hidden = mode !== 'local';
+      });
     });
 
     // Playback buttons
@@ -2495,7 +2548,10 @@
     syncCycleSpeedUI(500);
 
     dom.cueForm.addEventListener('submit', handleCueFormSubmit);
-    dom.btnCueCancel.addEventListener('click', resetCueForm);
+    dom.btnCueCancel.addEventListener('click', () => {
+      resetCueForm();
+      closeCueSheet();
+    });
     dom.btnSaveCues.addEventListener('click', () => saveCuesToDevice(false));
     dom.btnLoadTestShow.addEventListener('click', () => {
       if (dom.timelineMoreMenu) dom.timelineMoreMenu.open = false;

@@ -3,688 +3,484 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#090a0f">
+  <meta name="theme-color" content="#0b0e14">
   <title>StageLight — متحكم إضاءة مسرح خيال الظل</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f5b942' stroke-width='2'%3E%3Crect x='2' y='4' width='20' height='16' rx='2' fill='%23090a0f'/%3E%3Cpath d='M7 4v16M17 4v16'/%3E%3Ccircle cx='12' cy='12' r='2.5' fill='%23f5b942'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e5a93c' stroke-width='2'%3E%3Crect x='2' y='4' width='20' height='16' rx='2' fill='%230b0e14'/%3E%3Cpath d='M7 4v16M17 4v16'/%3E%3Ccircle cx='12' cy='12' r='2.5' fill='%23e5a93c'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">تخطي إلى المحتوى الرئيسي</a>
 
+  <!-- ==================== STICKY COMPACT HEADER ==================== -->
   <header class="app-header">
     <div class="header-inner">
       <div class="brand">
         <span class="brand-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M2 5h20v14H2z"/>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="5" width="20" height="14" rx="2"/>
             <path d="M7 5v14M17 5v14"/>
-            <circle cx="12" cy="11" r="2.5" fill="currentColor"/>
+            <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
           </svg>
         </span>
-        <div>
-          <h1 class="brand-title">مسرح خيال الظل</h1>
-          <p class="brand-subtitle">StageLight • تحكم ثلاثي الستائر</p>
-        </div>
+        <h1 class="brand-title">StageLight</h1>
       </div>
 
-      <div class="header-status">
-        <span id="connection-badge" class="status-pill status-connecting" role="status">
+      <div class="header-actions">
+        <button type="button" id="connection-badge" class="status-pill status-connecting" title="192.168.4.1" aria-live="polite">
           <span class="status-dot" aria-hidden="true"></span>
-          <span id="connection-text">جارٍ الاتصال...</span>
-        </span>
+          <span id="connection-text">اتصال...</span>
+        </button>
+
+        <button type="button" id="btn-blackout" class="btn-blackout-hdr" aria-label="إطفاء الكل (Blackout)" title="إطفاء الكل (Blackout)">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+            <line x1="12" y1="2" x2="12" y2="12"/>
+          </svg>
+          <span>إطفاء</span>
+        </button>
       </div>
     </div>
   </header>
 
   <main id="main-content" class="app-main" tabindex="-1">
-    <!-- ==================== INTERACTIVE 3-CURTAIN STAGE ==================== -->
-    <section class="stage-section" aria-labelledby="stage-heading">
-      <div class="stage-header">
-        <h2 id="stage-heading" class="section-label">المسرح التفاعلي</h2>
-        <span id="selected-summary" class="selected-summary">المحدد: الكل</span>
-      </div>
+    <!-- ==================== NAVIGATION (BOTTOM BAR MOBILE / TOP BAR DESKTOP) ==================== -->
+    <div class="tablist" role="tablist" aria-label="أقسام التحكم">
+      <button type="button" role="tab" id="tab-live" aria-selected="true" tabindex="0">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+        </svg>
+        <span>مباشر</span>
+      </button>
 
-      <div class="theater-frame">
-        <div class="stage-rig" aria-hidden="true">
-          <span class="rig-lamp"></span>
-          <span class="rig-lamp"></span>
-          <span class="rig-lamp"></span>
-        </div>
+      <button type="button" role="tab" id="tab-timeline" aria-selected="false" tabindex="-1">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/>
+          <polyline points="12 7 12 12 15.5 14"/>
+        </svg>
+        <span>الجدول</span>
+      </button>
 
-        <div class="curtains-grid" role="group" aria-label="ستائر المسرح الثلاث">
-          <!-- Right Curtain (Slot 0 — Rightmost in RTL) -->
-          <button type="button" class="curtain-card curtain-right" data-slot="0" aria-pressed="true">
-            <span class="curtain-screen" aria-hidden="true"></span>
-            <span class="curtain-top">
-              <span class="curtain-online" data-online="true">
-                <span class="online-dot" aria-hidden="true"></span>
-                <span class="online-label">متصل</span>
-              </span>
+      <button type="button" role="tab" id="tab-settings" aria-selected="false" tabindex="-1">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        <span>الإعدادات</span>
+      </button>
+
+      <button type="button" role="tab" id="tab-ota" aria-selected="false" tabindex="-1">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <span>تحديثات</span>
+        <span id="ota-update-dot" class="tab-notify-dot" hidden aria-label="يتوفر تحديث جديد"></span>
+      </button>
+    </div>
+
+    <!-- ==================== COMPACT 3-CURTAIN STAGE STRIP (LIVE TAB ONLY) ==================== -->
+    <section id="stage-section" class="stage-section" aria-label="ستائر المسرح الثلاث">
+      <div class="curtains-grid" role="group" aria-label="اختيار الستائر">
+        <button type="button" class="curtain-card" data-slot="0" aria-pressed="true">
+          <span class="curtain-accent" aria-hidden="true"></span>
+          <span class="curtain-top">
+            <span class="curtain-name">يمين</span>
+            <span class="curtain-meta">
               <span class="curtain-board-tag">#1</span>
+              <span class="online-dot" data-online="true" aria-label="متصل"></span>
             </span>
-            <span class="curtain-center-info">
-              <span class="curtain-name">الستارة اليمنى</span>
-              <span class="curtain-state-badge">مطفأ</span>
+          </span>
+          <span class="curtain-bottom">
+            <span class="curtain-state-badge">مطفأ</span>
+            <span class="curtain-check" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 10.5 8 14.5 16 6"/></svg>
             </span>
-            <span class="curtain-select-indicator" aria-hidden="true">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="4 10.5 8 14.5 16 6"/>
-              </svg>
-              <span>محددة</span>
-            </span>
-          </button>
+          </span>
+        </button>
 
-          <!-- Center Curtain (Slot 1 — Wider main shadow screen) -->
-          <button type="button" class="curtain-card curtain-center" data-slot="1" aria-pressed="true">
-            <span class="curtain-screen" aria-hidden="true"></span>
-            <span class="curtain-top">
-              <span class="curtain-online" data-online="true">
-                <span class="online-dot" aria-hidden="true"></span>
-                <span class="online-label">متصل</span>
-              </span>
+        <button type="button" class="curtain-card curtain-center" data-slot="1" aria-pressed="true">
+          <span class="curtain-accent" aria-hidden="true"></span>
+          <span class="curtain-top">
+            <span class="curtain-name">وسط</span>
+            <span class="curtain-meta">
               <span class="curtain-board-tag">#2</span>
+              <span class="online-dot" data-online="true" aria-label="متصل"></span>
             </span>
-            <span class="curtain-center-info">
-              <span class="curtain-name">الستارة الوسطى</span>
-              <span class="curtain-state-badge">مطفأ</span>
+          </span>
+          <span class="curtain-bottom">
+            <span class="curtain-state-badge">مطفأ</span>
+            <span class="curtain-check" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 10.5 8 14.5 16 6"/></svg>
             </span>
-            <span class="curtain-select-indicator" aria-hidden="true">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="4 10.5 8 14.5 16 6"/>
-              </svg>
-              <span>محددة</span>
-            </span>
-          </button>
+          </span>
+        </button>
 
-          <!-- Left Curtain (Slot 2 — Leftmost in RTL) -->
-          <button type="button" class="curtain-card curtain-left" data-slot="2" aria-pressed="true">
-            <span class="curtain-screen" aria-hidden="true"></span>
-            <span class="curtain-top">
-              <span class="curtain-online" data-online="true">
-                <span class="online-dot" aria-hidden="true"></span>
-                <span class="online-label">متصل</span>
-              </span>
+        <button type="button" class="curtain-card" data-slot="2" aria-pressed="true">
+          <span class="curtain-accent" aria-hidden="true"></span>
+          <span class="curtain-top">
+            <span class="curtain-name">شمال</span>
+            <span class="curtain-meta">
               <span class="curtain-board-tag">#3</span>
+              <span class="online-dot" data-online="true" aria-label="متصل"></span>
             </span>
-            <span class="curtain-center-info">
-              <span class="curtain-name">الستارة اليسرى</span>
-              <span class="curtain-state-badge">مطفأ</span>
+          </span>
+          <span class="curtain-bottom">
+            <span class="curtain-state-badge">مطفأ</span>
+            <span class="curtain-check" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 10.5 8 14.5 16 6"/></svg>
             </span>
-            <span class="curtain-select-indicator" aria-hidden="true">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="4 10.5 8 14.5 16 6"/>
-              </svg>
-              <span>محددة</span>
-            </span>
-          </button>
-        </div>
-
-        <div class="stage-floor" aria-hidden="true"></div>
+          </span>
+        </button>
       </div>
 
-      <!-- Quick Selection & Emergency Blackout Bar -->
-      <div class="stage-toolbar">
-        <div class="chip-group">
-          <button type="button" id="btn-select-all" class="chip-btn">الكل</button>
-          <button type="button" id="btn-select-none" class="chip-btn">إلغاء</button>
-          <button type="button" id="btn-quick-on" class="chip-btn chip-on">تشغيل</button>
-        </div>
-        <button type="button" id="btn-blackout" class="btn-blackout">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
-            <line x1="12" y1="2" x2="12" y2="12"/>
-          </svg>
-          <span>إطفاء الكل</span>
-        </button>
+      <div class="stage-action-row">
+        <button type="button" id="btn-toggle-all" class="stage-chip is-active" aria-pressed="true">تحديد الكل</button>
+        <button type="button" id="btn-quick-on" class="stage-chip chip-on">تشغيل المحدد</button>
+        <button type="button" id="btn-quick-off" class="stage-chip chip-off">إطفاء المحدد</button>
       </div>
     </section>
 
-    <!-- ==================== MODE TABS ==================== -->
-    <div class="tabs-shell">
-      <div class="tablist" role="tablist" aria-label="أوضاع التحكم">
-        <button type="button" role="tab" id="tab-live" aria-selected="true" tabindex="0">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="4"/>
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
-          </svg>
-          <span>مباشر</span>
-        </button>
-
-        <button type="button" role="tab" id="tab-timeline" aria-selected="false" tabindex="-1">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="9"/>
-            <polyline points="12 7 12 12 15.5 14"/>
-          </svg>
-          <span>العرض</span>
-        </button>
-
-        <button type="button" role="tab" id="tab-settings" aria-selected="false" tabindex="-1">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-          </svg>
-          <span>إعدادات</span>
-        </button>
-
-        <button type="button" role="tab" id="tab-ota" aria-selected="false" tabindex="-1">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="17 8 12 3 7 8"/>
-            <line x1="12" y1="3" x2="12" y2="15"/>
-          </svg>
-          <span>تحديثات</span>
-          <span id="ota-update-dot" class="tab-notify-dot" hidden aria-label="يتوفر تحديث جديد"></span>
-        </button>
+    <div class="tabpanels-stack">
+      <!-- ==================== TAB 1: LIVE MANUAL CONTROL ==================== -->
+      <div role="tabpanel" id="panel-live" aria-labelledby="tab-live">
+        <div class="card live-pad-card">
+          <div id="live-pad-top" class="pad-row-4" role="group" aria-label="الطاقة والسطوع"></div>
+          <div id="live-pad-colors" class="pad-grid-colors" role="group" aria-label="الألوان"></div>
+          <div id="live-pad-modes" class="pad-row-4 pad-row-modes" role="group" aria-label="الأوضاع المدمجة"></div>
+        </div>
       </div>
 
-      <div class="tabpanels-stack">
-        <!-- ==================== TAB 1: LIVE MANUAL CONTROL ==================== -->
-        <div role="tabpanel" id="panel-live" aria-labelledby="tab-live">
-          <div class="panel-inner">
-            <div class="card">
-              <div class="card-head">
-                <div>
-                  <h2>لوحة التحكم المباشر (24 زر)</h2>
-                  <p id="live-target-hint" class="muted-text">تُطبَّق الأوامر فوراً على الستائر المحددة أعلى الشاشة.</p>
-                </div>
-              </div>
-              <div id="live-keypad" class="ir-keypad" role="group" aria-label="أزرار الألوان والأوضاع"></div>
-            </div>
+      <!-- ==================== TAB 2: SHOW TIMELINE ==================== -->
+      <div role="tabpanel" id="panel-timeline" aria-labelledby="tab-timeline" hidden>
+        <!-- Compact Show Player Card -->
+        <div class="card player-card">
+          <div id="timeline-stage-mini" class="mini-stage-strip" aria-label="حالة الستائر الحالية">
+            <span class="mini-strip-item" data-mini-slot="0"><span class="swatch-dot"></span><span>يمين:</span><strong class="mini-strip-val">مطفأ</strong></span>
+            <span class="mini-strip-item" data-mini-slot="1"><span class="swatch-dot"></span><span>وسط:</span><strong class="mini-strip-val">مطفأ</strong></span>
+            <span class="mini-strip-item" data-mini-slot="2"><span class="swatch-dot"></span><span>شمال:</span><strong class="mini-strip-val">مطفأ</strong></span>
           </div>
+
+          <div class="player-row-1">
+            <div class="clock-inline">
+              <div id="show-clock" class="show-clock" aria-live="off">00:00</div>
+              <span id="playback-state-pill" class="playback-pill state-idle">جاهز</span>
+            </div>
+            <span id="next-cue-status" class="next-cue-text">لا توجد أوامر قادمة</span>
+          </div>
+
+          <div class="player-controls-3">
+            <button type="button" id="btn-show-start" class="btn btn-primary">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              <span id="btn-show-start-label">تشغيل</span>
+            </button>
+            <button type="button" id="btn-show-pause" class="btn btn-secondary" disabled>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+              <span>مؤقت</span>
+            </button>
+            <button type="button" id="btn-show-stop" class="btn btn-danger-outline" disabled>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+              <span>إيقاف</span>
+            </button>
+          </div>
+
+          <div class="progress-track" aria-hidden="true">
+            <div id="show-progress-bar" class="progress-fill" style="width: 0%"></div>
+          </div>
+
+          <details class="rehearsal-details">
+            <summary class="rehearsal-summary">خيارات البروفة والإيقاف</summary>
+            <div class="rehearsal-body">
+              <div class="rehearsal-inputs">
+                <span class="muted-text">ابدأ من:</span>
+                <label class="visually-hidden" for="seek-min">دقيقة البداية</label>
+                <input id="seek-min" type="number" min="0" max="99" value="0" inputmode="numeric" aria-label="دقيقة البداية">
+                <span aria-hidden="true">:</span>
+                <label class="visually-hidden" for="seek-sec">ثانية البداية</label>
+                <input id="seek-sec" type="number" min="0" max="59" value="0" inputmode="numeric" aria-label="ثانية البداية">
+                <button type="button" id="btn-seek-go" class="btn btn-secondary btn-sm">بدء البروفة</button>
+              </div>
+              <label class="inline-check" for="chk-stop-blackout">
+                <input type="checkbox" id="chk-stop-blackout">
+                <span>إطفاء الكل عند الإيقاف</span>
+              </label>
+            </div>
+          </details>
         </div>
 
-        <!-- ==================== TAB 2: SHOW TIMELINE ==================== -->
-        <div role="tabpanel" id="panel-timeline" aria-labelledby="tab-timeline" hidden>
-          <div class="panel-inner">
-            <!-- Playback Console -->
-            <div class="card playback-card">
-              <div class="playback-top">
-                <div class="clock-block">
-                  <span id="playback-state-pill" class="playback-pill state-idle">جاهز</span>
-                  <div id="show-clock" class="show-clock" aria-live="off">00:00</div>
-                </div>
-
-                <div class="playback-controls">
-                  <button type="button" id="btn-show-start" class="btn btn-primary btn-lg">
-                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-                    <span id="btn-show-start-label">تشغيل</span>
-                  </button>
-                  <button type="button" id="btn-show-pause" class="btn btn-secondary btn-lg" disabled>
-                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-                    <span>إيقاف مؤقت</span>
-                  </button>
-                  <button type="button" id="btn-show-stop" class="btn btn-danger-outline btn-lg" disabled>
-                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
-                    <span>إيقاف</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="playback-meta">
-                <div class="progress-track" aria-hidden="true">
-                  <div id="show-progress-bar" class="progress-fill" style="width: 0%"></div>
-                </div>
-                <div class="next-cue-row">
-                  <span id="next-cue-status" class="next-cue-text">لا توجد أوامر قادمة</span>
-                  <label class="inline-check" for="chk-stop-blackout">
-                    <input type="checkbox" id="chk-stop-blackout">
-                    <span>إطفاء الكل عند الإيقاف</span>
-                  </label>
-                </div>
-              </div>
-
-              <!-- Quick Rehearsal Seek (Collapsible to reduce mobile clutter) -->
-              <details class="rehearsal-details">
-                <summary class="rehearsal-summary">بروفة سريعة من وقت محدد</summary>
-                <div class="rehearsal-bar">
-                  <div class="rehearsal-inputs">
-                    <label class="visually-hidden" for="seek-min">دقيقة البداية</label>
-                    <input id="seek-min" type="number" min="0" max="99" value="0" inputmode="numeric" aria-label="دقيقة البداية">
-                    <span aria-hidden="true">:</span>
-                    <label class="visually-hidden" for="seek-sec">ثانية البداية</label>
-                    <input id="seek-sec" type="number" min="0" max="59" value="0" inputmode="numeric" aria-label="ثانية البداية">
-                    <button type="button" id="btn-seek-go" class="btn btn-secondary btn-sm">ابدأ من هذا الوقت</button>
-                  </div>
-                </div>
-              </details>
+        <!-- Timeline Cue List -->
+        <div class="card cues-card">
+          <div class="cues-header">
+            <div class="title-with-meta">
+              <h2>أوامر العرض</h2>
+              <span id="cue-count-badge" class="badge-soft">0/100</span>
+              <span id="unsaved-badge" class="badge-warn" hidden>غير محفوظ</span>
             </div>
 
-            <!-- Add / Edit Cue Form (Collapsible card so timeline stays front-and-center on mobile) -->
-            <details id="cue-form-details" class="card collapsible-card">
-              <summary class="collapsible-summary">
-                <span class="collapsible-title">
-                  <span class="plus-badge" aria-hidden="true">+</span>
-                  <span id="cue-form-title">إضافة أمر مجدول</span>
+            <div class="cues-toolbar">
+              <button type="button" id="btn-open-cue-sheet" class="btn btn-primary btn-sm">+ أمر جديد</button>
+              <button type="button" id="btn-save-cues" class="btn btn-secondary btn-sm">حفظ</button>
+              <details id="timeline-more-menu" class="more-menu">
+                <summary class="btn btn-secondary btn-sm btn-icon-sq" aria-label="المزيد من الأدوات" title="المزيد من الأدوات">⋯</summary>
+                <div class="more-menu-panel">
+                  <button type="button" id="btn-load-test-show" class="menu-item-btn">تحميل عرض الاختبار</button>
+                  <button type="button" id="btn-import-json" class="menu-item-btn">استيراد JSON</button>
+                  <button type="button" id="btn-export-json" class="menu-item-btn">تصدير JSON</button>
+                  <button type="button" id="btn-clear-cues" class="menu-item-btn menu-item-danger">مسح الكل</button>
+                </div>
+              </details>
+              <input type="file" id="import-file-input" accept="application/json,.json" hidden>
+            </div>
+          </div>
+
+          <ol id="cue-list" class="cue-list" aria-label="قائمة أوامر العرض المرتبة زمنياً"></ol>
+          <div id="cue-empty" class="empty-state" hidden>
+            <p>لا توجد أوامر مجدولة بعد. اضغط «+ أمر جديد» لإضافة أول مشهد.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== TAB 3: SETTINGS ==================== -->
+      <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" hidden>
+        <form id="settings-form" class="stack-gap">
+          <!-- Accordion 1: Stage Mapping & Auto-ON (Open by default) -->
+          <details class="card acc-card" open>
+            <summary class="acc-summary">
+              <span>توزيع الستائر والتشغيل التلقائي</span>
+              <span class="acc-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="acc-body">
+              <div class="mapping-list">
+                <div class="mapping-row">
+                  <label for="map-right">الستارة اليمنى</label>
+                  <select id="map-right" data-slot-map="right">
+                    <option value="1">Master #1 (ESP32)</option>
+                    <option value="2">Slave #2 (NodeMCU)</option>
+                    <option value="3">Slave #3 (NodeMCU)</option>
+                  </select>
+                </div>
+                <div class="mapping-row">
+                  <label for="map-center">الستارة الوسطى</label>
+                  <select id="map-center" data-slot-map="center">
+                    <option value="1">Master #1 (ESP32)</option>
+                    <option value="2">Slave #2 (NodeMCU)</option>
+                    <option value="3">Slave #3 (NodeMCU)</option>
+                  </select>
+                </div>
+                <div class="mapping-row">
+                  <label for="map-left">الستارة اليسرى</label>
+                  <select id="map-left" data-slot-map="left">
+                    <option value="1">Master #1 (ESP32)</option>
+                    <option value="2">Slave #2 (NodeMCU)</option>
+                    <option value="3">Slave #3 (NodeMCU)</option>
+                  </select>
+                </div>
+              </div>
+
+              <label class="toggle-row" for="cfg-auto-on">
+                <span class="toggle-copy">
+                  <strong>تشغيل تلقائي (ON) قبل اللون</strong>
+                  <small>يرسل ON قبل اللون تلقائياً إذا كانت الستارة مطفأة.</small>
                 </span>
-                <span id="cue-form-target-badge" class="badge-soft">الهدف: الكل</span>
-              </summary>
+                <input type="checkbox" id="cfg-auto-on" class="toggle-switch" checked>
+              </label>
+            </div>
+          </details>
 
-              <form id="cue-form" class="cue-form collapsible-body" novalidate>
-                <div class="form-row-grid">
-                  <!-- Time MM:SS -->
-                  <div class="form-field">
-                    <span class="field-label">التوقيت بعد الضغط على تشغيل</span>
-                    <div class="time-inputs-row">
-                      <div class="num-group">
-                        <label for="cue-min">دقيقة</label>
-                        <input id="cue-min" name="min" type="number" min="0" max="99" value="0" inputmode="numeric" required>
-                      </div>
-                      <span class="time-colon" aria-hidden="true">:</span>
-                      <div class="num-group">
-                        <label for="cue-sec">ثانية</label>
-                        <input id="cue-sec" name="sec" type="number" min="0" max="59" value="0" inputmode="numeric" required>
-                      </div>
-                      <div class="time-nudges">
-                        <button type="button" class="nudge-btn" data-nudge="5">+5ث</button>
-                        <button type="button" class="nudge-btn" data-nudge="15">+15ث</button>
-                      </div>
-                    </div>
-                  </div>
+          <!-- Accordion 2: IR Remote Families & Identify -->
+          <details class="card acc-card">
+            <summary class="acc-summary">
+              <span>عائلات الريموت (0xFF / 0xF7) واختبار التوصيل</span>
+              <span class="acc-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="acc-body">
+              <div id="boards-config-list" class="boards-list"></div>
+            </div>
+          </details>
 
-                  <!-- Scene Note -->
-                  <div class="form-field">
-                    <label for="cue-label" class="field-label">ملاحظة المشهد (اختياري)</label>
-                    <input id="cue-label" name="label" type="text" maxlength="32" placeholder="مثال: دخول المشهد الأول" autocomplete="off">
-                  </div>
+          <!-- Accordion 3: IR Timing & Wake-Up Flash Mitigation -->
+          <details class="card acc-card">
+            <summary class="acc-summary">
+              <span>توقيت الـ IR وتفادي ومضة الأحمر</span>
+              <span class="acc-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="acc-body">
+              <label class="toggle-row" for="cfg-pre-dim">
+                <span class="toggle-copy">
+                  <strong>تفعيل التعتيم قبل الإطفاء</strong>
+                  <small>يخفض السطوع قبل OFF لتقليل ومضة التشغيل التالية.</small>
+                </span>
+                <input type="checkbox" id="cfg-pre-dim" class="toggle-switch" checked>
+              </label>
 
-                  <!-- Built-in Mode Speed (shown ONLY for FLASH/STROBE/FADE/SMOOTH) -->
-                  <div class="form-field" id="cue-mode-speed-wrap" hidden>
-                    <label for="cue-mode-speed" class="field-label">سرعة المود</label>
-                    <select id="cue-mode-speed" name="modeSpeedSteps">
-                      <option value="0">افتراضي (بدون تعديل)</option>
-                      <option value="1">أسرع (+1)</option>
-                      <option value="2">أسرع (+2)</option>
-                      <option value="3">أسرع (+3)</option>
-                      <option value="4">أقصى سرعة (+4)</option>
-                      <option value="-1">أبطأ (-1)</option>
-                      <option value="-2">أبطأ (-2)</option>
-                      <option value="-3">أبطأ (-3)</option>
-                      <option value="-4">أبطأ سرعة (-4)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <!-- Target Curtains Sync Chips -->
+              <div class="timing-grid-2">
                 <div class="form-field">
-                  <span class="field-label">الستائر المستهدفة (متزامنة مع المسرح بالأعلى)</span>
-                  <div class="target-toggle-row" role="group" aria-label="اختيار الستائر للأمر">
-                    <button type="button" class="mini-curtain-toggle" data-slot-toggle="0" aria-pressed="true">اليمين</button>
-                    <button type="button" class="mini-curtain-toggle" data-slot-toggle="1" aria-pressed="true">الوسط</button>
-                    <button type="button" class="mini-curtain-toggle" data-slot-toggle="2" aria-pressed="true">الشمال</button>
-                  </div>
+                  <label for="cfg-dim-steps" class="field-label">درجات السطوع (2–6)</label>
+                  <input id="cfg-dim-steps" type="number" min="2" max="6" value="4" inputmode="numeric">
                 </div>
-
-                <!-- Action / Color Picker (grouped: Colors + Built-in Modes + Custom Cycle) -->
                 <div class="form-field">
-                  <div class="picker-head">
-                    <span class="field-label">اللون أو الأمر</span>
-                    <span id="picker-selected-label" class="picker-current">
-                      <span class="swatch-dot" id="picker-selected-swatch"></span>
-                      <span id="picker-selected-name">أزرق</span>
-                    </span>
-                  </div>
-                  <div id="cue-key-picker" class="mini-keypad" role="radiogroup" aria-label="اختيار اللون أو الأمر"></div>
-                  <span class="picker-group-label">أوضاع الكشاف (Modes)</span>
-                  <div id="cue-mode-picker" class="mini-keypad mini-keypad-modes" role="radiogroup" aria-label="أوضاع الكشاف المدمجة"></div>
+                  <label for="cfg-step-delay" class="field-label">سرعة التدرج (ms)</label>
+                  <input id="cfg-step-delay" type="number" min="160" max="600" step="10" value="220" inputmode="numeric">
                 </div>
-
-                <!-- Custom Multi-Color Cycle Builder (shown ONLY when Custom Cycle is selected) -->
-                <div id="cue-cycle-wrap" class="cycle-builder" hidden>
-                  <div class="picker-head">
-                    <span class="field-label">ألوان التبديل المخصص (اختر 2 إلى 8 ألوان بالترتيب)</span>
-                    <button type="button" id="btn-cycle-clear" class="btn btn-secondary btn-xs">مسح الألوان</button>
-                  </div>
-                  <div id="cycle-selected-chips" class="cycle-chips" aria-label="تسلسل الألوان المختار"></div>
-                  <div id="cycle-color-palette" class="cycle-palette" role="group" aria-label="لوحة اختيار ألوان التبديل"></div>
-
-                  <div class="cycle-speed-box">
-                    <div class="picker-head">
-                      <label for="cycle-interval-ms" class="field-label">سرعة التبديل (مللي ثانية — الحد الأدنى 220ms)</label>
-                      <span id="cycle-speed-label" class="badge-soft">كل 0.50 ث</span>
-                    </div>
-                    <div class="cycle-speed-controls">
-                      <input id="cycle-interval-slider" type="range" min="220" max="5000" step="20" value="500" aria-label="شريط سرعة التبديل">
-                      <input id="cycle-interval-ms" type="number" min="220" max="10000" step="20" value="500" inputmode="numeric">
-                    </div>
-                    <div class="cycle-presets">
-                      <button type="button" class="nudge-btn cycle-preset-btn" data-ms="300">سريع 0.3ث</button>
-                      <button type="button" class="nudge-btn cycle-preset-btn" data-ms="600">متوسط 0.6ث</button>
-                      <button type="button" class="nudge-btn cycle-preset-btn" data-ms="1500">بطيء 1.5ث</button>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="form-actions">
-                  <button type="submit" id="btn-cue-submit" class="btn btn-primary">
-                    <span>إضافة إلى الجدول</span>
-                  </button>
-                  <button type="button" id="btn-cue-cancel" class="btn btn-secondary" hidden>إلغاء التعديل</button>
-                </div>
-              </form>
-            </details>
-
-            <!-- Cue List & Save/Backup -->
-            <div class="card">
-              <div class="card-head card-head-wrap">
-                <div class="title-with-meta">
-                  <h2>جدول أوامر العرض</h2>
-                  <span id="cue-count-badge" class="badge-soft">0 / 100</span>
-                  <span id="unsaved-badge" class="badge-warn" hidden>غير محفوظ</span>
-                </div>
-
-                <div class="backup-actions">
-                  <button type="button" id="btn-save-cues" class="btn btn-primary btn-sm">
-                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
-                      <polyline points="17 21 17 13 7 13 7 21"/>
-                      <polyline points="7 3 7 8 15 8"/>
-                    </svg>
-                    <span>حفظ</span>
-                  </button>
-                  <details id="timeline-more-menu" class="more-menu">
-                    <summary class="btn btn-secondary btn-sm">⋯ أدوات</summary>
-                    <div class="more-menu-panel">
-                      <button type="button" id="btn-load-test-show" class="menu-item-btn">تحميل عرض الاختبار</button>
-                      <button type="button" id="btn-export-json" class="menu-item-btn">تصدير ملف JSON</button>
-                      <button type="button" id="btn-import-json" class="menu-item-btn">استيراد ملف JSON</button>
-                      <button type="button" id="btn-clear-cues" class="menu-item-btn menu-item-danger">مسح جميع الأوامر</button>
-                    </div>
-                  </details>
-                  <input type="file" id="import-file-input" accept="application/json,.json" hidden>
+                <div class="form-field">
+                  <label for="cfg-wake-delay" class="field-label">انتظار بعد ON (ms)</label>
+                  <input id="cfg-wake-delay" type="number" min="80" max="350" step="10" value="140" inputmode="numeric">
                 </div>
               </div>
+            </div>
+          </details>
 
-              <ol id="cue-list" class="cue-list" aria-label="قائمة أوامر العرض المرتبة زمنياً"></ol>
-              <div id="cue-empty" class="empty-state" hidden>
-                <p>لا توجد أوامر مجدولة بعد. استخدم النموذج أعلاه لإضافة أول مشهد.</p>
+          <button type="submit" id="btn-save-config" class="btn btn-primary btn-full">حفظ الإعدادات</button>
+        </form>
+
+        <!-- Mock Mode Helper -->
+        <div id="mock-panel" class="card mock-card" hidden>
+          <div class="cues-header">
+            <h2>أدوات المحاكاة (Mock Mode)</h2>
+          </div>
+          <div class="mock-controls">
+            <button type="button" id="btn-mock-toggle-2" class="btn btn-secondary btn-sm">تبديل Slave #2</button>
+            <button type="button" id="btn-mock-toggle-3" class="btn btn-secondary btn-sm">تبديل Slave #3</button>
+            <button type="button" id="btn-mock-reset-demo" class="btn btn-secondary btn-sm">استعادة التجريبي</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== TAB 4: DUAL-MODE OTA UPDATES ==================== -->
+      <div role="tabpanel" id="panel-ota" aria-labelledby="tab-ota" hidden>
+        <div class="stack-gap">
+          <div id="ota-show-guard" class="ota-alert ota-alert-warn" role="alert" hidden>
+            <strong>العرض التلقائي قيد التشغيل!</strong>
+            <span>أوقف العرض أولاً قبل التحديث.</span>
+          </div>
+
+          <!-- Compact 3-Column Board Summary Strip -->
+          <div class="card">
+            <div class="cues-header">
+              <h2>إصدارات اللوحات</h2>
+              <button type="button" id="btn-ota-refresh" class="btn btn-secondary btn-sm btn-icon-sq" aria-label="تحديث الحالة" title="تحديث الحالة">↻</button>
+            </div>
+
+            <div id="ota-boards-grid" class="ota-strip-grid"></div>
+
+            <div id="ota-job-banner" class="ota-job-banner" hidden>
+              <div class="ota-job-head">
+                <span id="ota-job-message" class="ota-job-msg"></span>
+                <span id="ota-job-pct" class="ota-job-pct">0%</span>
+              </div>
+              <div class="progress-track" aria-hidden="true">
+                <div id="ota-job-bar" class="progress-fill" style="width: 0%"></div>
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- ==================== TAB 3: SETTINGS ==================== -->
-        <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" hidden>
-          <div class="panel-inner">
-            <form id="settings-form" class="settings-grid">
-              <!-- Stage Slot Mapping -->
-              <div class="card">
-                <div class="card-head">
-                  <div>
-                    <h2>توزيع المتحكمات على الستائر</h2>
-                    <p class="muted-text">حدّد أي لوحة إلكترونية مثبّتة فعلياً على كل ستارة. جميع أوامر العرض تتبع اسم الستارة تلقائياً.</p>
-                  </div>
+          <!-- 2-Option Segmented Switch: Cloud vs Local -->
+          <div class="seg-switch" role="tablist" aria-label="طريقة التحديث">
+            <button type="button" class="seg-btn is-active" data-ota-mode="cloud" aria-selected="true">تحديث GitHub السحابي</button>
+            <button type="button" class="seg-btn" data-ota-mode="local" aria-selected="false">رفع ملف يدوي (.bin)</button>
+          </div>
+
+          <!-- Cloud Pull OTA Pane -->
+          <div id="ota-pane-cloud" class="card">
+            <form id="ota-cloud-config-form" class="stack-gap-sm" novalidate>
+              <div class="form-field">
+                <div class="field-label-row">
+                  <label for="ota-sta-ssid" class="field-label">شبكة الواي فاي للإنترنت (2.4GHz)</label>
+                  <button type="button" id="btn-ota-scan-wifi" class="btn btn-secondary btn-xs">بحث</button>
                 </div>
-
-                <div class="mapping-list">
-                  <div class="mapping-row">
-                    <label for="map-right">الستارة اليمنى</label>
-                    <select id="map-right" data-slot-map="right">
-                      <option value="1">Master #1 (ESP32)</option>
-                      <option value="2">Slave #2 (NodeMCU)</option>
-                      <option value="3">Slave #3 (NodeMCU)</option>
-                    </select>
-                  </div>
-
-                  <div class="mapping-row">
-                    <label for="map-center">الستارة الوسطى</label>
-                    <select id="map-center" data-slot-map="center">
-                      <option value="1">Master #1 (ESP32)</option>
-                      <option value="2">Slave #2 (NodeMCU)</option>
-                      <option value="3">Slave #3 (NodeMCU)</option>
-                    </select>
-                  </div>
-
-                  <div class="mapping-row">
-                    <label for="map-left">الستارة اليسرى</label>
-                    <select id="map-left" data-slot-map="left">
-                      <option value="1">Master #1 (ESP32)</option>
-                      <option value="2">Slave #2 (NodeMCU)</option>
-                      <option value="3">Slave #3 (NodeMCU)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div class="setting-toggle-box">
-                  <label class="switch-row" for="cfg-auto-on">
-                    <input type="checkbox" id="cfg-auto-on" checked>
-                    <span>
-                      <strong>تشغيل تلقائي (ON) قبل اللون</strong>
-                      <small>إذا كانت الستارة مطفأة ووصلها أمر لون، يُرسَل أمر التشغيل أولاً تلقائياً بدون وميض.</small>
-                    </span>
-                  </label>
-                </div>
+                <input id="ota-sta-ssid" type="text" maxlength="64" placeholder="اسم الشبكة" autocomplete="off">
+                <div id="ota-scan-results" class="wifi-scan-list" hidden></div>
               </div>
 
-              <!-- Boards IR Family & Identify -->
-              <div class="card">
-                <div class="card-head">
-                  <div>
-                    <h2>إعدادات ريموت IR واختبار التوصيل</h2>
-                    <p class="muted-text">اختر عائلة كود الريموت (0xFF أو 0xF7) لكل لوحة، واضغط «اختبار وميض» للتأكد من مكانها.</p>
-                  </div>
+              <div class="form-field">
+                <div class="field-label-row">
+                  <label for="ota-sta-pass" class="field-label">كلمة المرور</label>
+                  <span id="ota-pass-saved-badge" class="badge-soft" hidden>محفوظة</span>
                 </div>
-
-                <div id="boards-config-list" class="boards-list"></div>
+                <div class="input-with-action">
+                  <input id="ota-sta-pass" type="password" maxlength="64" placeholder="كلمة المرور" autocomplete="new-password">
+                  <button type="button" id="btn-toggle-ota-pass" class="btn btn-secondary btn-xs" aria-pressed="false">إظهار</button>
+                </div>
+                <label class="inline-check" for="ota-clear-pass">
+                  <input type="checkbox" id="ota-clear-pass">
+                  <span>شبكة مفتوحة (حذف كلمة المرور)</span>
+                </label>
               </div>
 
-              <!-- Transition & Red Wake-Up Flash Mitigation Settings (Collapsible) -->
-              <details class="card collapsible-card">
-                <summary class="collapsible-summary">
-                  <span class="collapsible-title">إعدادات التدرج وتفادي ومضة الأحمر</span>
-                  <span class="badge-soft">متقدم</span>
-                </summary>
+              <div class="form-field">
+                <label for="ota-manifest-url" class="field-label">رابط manifest.json</label>
+                <input id="ota-manifest-url" type="text" inputmode="url" maxlength="255" dir="ltr" placeholder="https://raw.githubusercontent.com/NoverNady/StageLight/main/ota/manifest.json" autocomplete="off">
+              </div>
 
-                <div class="collapsible-body">
-                  <div class="setting-toggle-box" style="margin-block-start: 0; padding-block-start: 0; border-block-start: 0;">
-                    <label class="switch-row" for="cfg-pre-dim">
-                      <input type="checkbox" id="cfg-pre-dim" checked>
-                      <span>
-                        <strong>تفعيل التعتيم قبل الإطفاء</strong>
-                        <small>يخفّض السطوع تدريجياً قبل OFF لإطفاء ناعم وتقليل ومضة التشغيل التالية.</small>
-                      </span>
-                    </label>
-                  </div>
+              <div id="ota-saved-summary" class="ota-saved-summary">لم يتم حفظ شبكة إنترنت بعد.</div>
 
-                  <div class="trans-settings-grid">
-                    <div class="form-field">
-                      <label for="cfg-dim-steps" class="field-label">درجات السطوع (2–6)</label>
-                      <input id="cfg-dim-steps" type="number" min="2" max="6" value="4" inputmode="numeric">
-                    </div>
-                    <div class="form-field">
-                      <label for="cfg-step-delay" class="field-label">سرعة التدرج (ms)</label>
-                      <input id="cfg-step-delay" type="number" min="160" max="600" step="10" value="220" inputmode="numeric">
-                    </div>
-                    <div class="form-field">
-                      <label for="cfg-wake-delay" class="field-label">انتظار بعد ON (ms)</label>
-                      <input id="cfg-wake-delay" type="number" min="80" max="350" step="10" value="140" inputmode="numeric">
-                    </div>
-                  </div>
-                </div>
-              </details>
-
-              <div class="settings-save-bar">
-                <button type="submit" id="btn-save-config" class="btn btn-primary btn-lg">حفظ الإعدادات على الجهاز</button>
+              <div class="ota-action-row">
+                <button type="submit" id="btn-ota-save-cfg" class="btn btn-secondary">حفظ الإعدادات</button>
+                <button type="button" id="btn-ota-cloud-check" class="btn btn-primary">فحص التحديثات</button>
               </div>
             </form>
 
-            <!-- Mock Mode Testing Helper (hidden when connected to real ESP32) -->
-            <div id="mock-panel" class="card mock-card" hidden>
-              <div class="card-head">
-                <div>
-                  <h2>أدوات وضع المحاكاة (Mock Mode)</h2>
-                  <p class="muted-text">تظهر هذه اللوحة فقط عند فتح الواجهة محلياً على جهازك للمعاينة قبل الرفع على ESP32.</p>
+            <div id="ota-manifest-box" class="manifest-box" hidden>
+              <div class="manifest-head">
+                <div class="title-with-meta">
+                  <strong>الإصدار المتاح:</strong>
+                  <span id="manifest-version" class="badge-version">v1.4.1</span>
+                </div>
+                <div class="manifest-flags">
+                  <span id="manifest-master-flag" class="badge-soft">الماستر: —</span>
+                  <span id="manifest-slave-flag" class="badge-soft">السليفات: —</span>
                 </div>
               </div>
-              <div class="mock-controls">
-                <button type="button" id="btn-mock-toggle-2" class="btn btn-secondary btn-sm">تبديل اتصال Slave #2</button>
-                <button type="button" id="btn-mock-toggle-3" class="btn btn-secondary btn-sm">تبديل اتصال Slave #3</button>
-                <button type="button" id="btn-mock-reset-demo" class="btn btn-secondary btn-sm">استعادة العرض التجريبي</button>
+              <p id="manifest-notes" class="manifest-notes"></p>
+              <div class="ota-action-row">
+                <button type="button" id="btn-cloud-update-all" class="btn btn-primary">تحديث الكل (السليفات ثم الماستر)</button>
+                <button type="button" id="btn-cloud-update-slaves" class="btn btn-secondary">السليفات (2 و 3)</button>
+                <button type="button" id="btn-cloud-update-master" class="btn btn-secondary">الماستر (1)</button>
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- ==================== TAB 4: DUAL-MODE OTA UPDATES ==================== -->
-        <div role="tabpanel" id="panel-ota" aria-labelledby="tab-ota" hidden>
-          <div class="panel-inner">
-            <!-- Show Running Guard Banner -->
-            <div id="ota-show-guard" class="ota-alert ota-alert-warn" role="alert" hidden>
-              <strong>العرض التلقائي قيد التشغيل!</strong>
-              <span>أوقف العرض التلقائي أولاً قبل فحص أو تثبيت أي تحديث للحفاظ على استقرار المسرح.</span>
-            </div>
-
-            <!-- Board Firmware Versions & Live OTA Status -->
-            <div class="card">
-              <div class="card-head card-head-wrap">
-                <div>
-                  <h2>حالة وإصدارات اللوحات</h2>
-                  <p class="muted-text">يتم حفظ رقم كل سليف (#2 / #3) في ذاكرة EEPROM تلقائياً حتى عند تحديثهما بملف <code>slave.bin</code> واحد موحّد.</p>
-                </div>
-                <button type="button" id="btn-ota-refresh" class="btn btn-secondary btn-sm">تحديث الحالة</button>
-              </div>
-
-              <div id="ota-boards-grid" class="ota-boards-grid"></div>
-
-              <!-- Live OTA Job Progress -->
-              <div id="ota-job-banner" class="ota-job-banner" hidden>
-                <div class="ota-job-head">
-                  <span id="ota-job-message" class="ota-job-msg"></span>
-                  <span id="ota-job-pct" class="ota-job-pct">0%</span>
-                </div>
-                <div class="progress-track" aria-hidden="true">
-                  <div id="ota-job-bar" class="progress-fill" style="width: 0%"></div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Method A: Cloud Pull OTA -->
-            <div class="card">
-              <div class="card-head">
-                <div>
-                  <h2>1. التحديث السحابي (Cloud Pull OTA — GitHub Releases)</h2>
-                  <p class="muted-text">يتصل الماستر مؤقتاً بشبكة الإنترنت لتحميل التحديث، ثم يعود تلقائياً إلى وضع AP على القناة 1 قبل تحديث السليفات.</p>
-                </div>
-              </div>
-
-              <form id="ota-cloud-config-form" class="ota-form" novalidate>
-                <div class="form-row-grid">
-                  <div class="form-field">
-                    <div class="field-label-row">
-                      <label for="ota-sta-ssid" class="field-label">اسم شبكة الواي فاي للإنترنت (2.4GHz فقط)</label>
-                      <button type="button" id="btn-ota-scan-wifi" class="btn btn-secondary btn-xs">بحث عن الشبكات</button>
-                    </div>
-                    <input id="ota-sta-ssid" type="text" maxlength="64" placeholder="مثال: TheaterWiFi" autocomplete="off">
-                    <div id="ota-scan-results" class="wifi-scan-list" hidden></div>
-                  </div>
-                  <div class="form-field">
-                    <label for="ota-sta-pass" class="field-label">
-                      كلمة مرور الواي فاي
-                      <span id="ota-pass-saved-badge" class="badge-soft" hidden>محفوظة</span>
-                    </label>
-                    <div class="input-with-action">
-                      <input id="ota-sta-pass" type="password" maxlength="64" placeholder="أدخل كلمة المرور" autocomplete="new-password">
-                      <button type="button" id="btn-toggle-ota-pass" class="btn btn-secondary btn-xs" aria-pressed="false">إظهار</button>
-                    </div>
-                    <label class="inline-check" for="ota-clear-pass">
-                      <input type="checkbox" id="ota-clear-pass">
-                      <span>شبكة مفتوحة (حذف كلمة المرور)</span>
-                    </label>
-                  </div>
-                </div>
-
+          <!-- Local Offline Web OTA Pane -->
+          <div id="ota-pane-local" class="card" hidden>
+            <div class="local-ota-grid">
+              <div class="local-ota-box">
+                <h3>السليفات (NodeMCU #2 و #3)</h3>
                 <div class="form-field">
-                  <label for="ota-manifest-url" class="field-label">رابط ملف manifest.json (HTTP أو HTTPS)</label>
-                  <input id="ota-manifest-url" type="text" inputmode="url" maxlength="255" dir="ltr" placeholder="https://raw.githubusercontent.com/NoverNady/StageLight/main/ota/manifest.json" autocomplete="off">
+                  <label for="local-slave-target" class="field-label">الهدف</label>
+                  <select id="local-slave-target">
+                    <option value="6">السليفين معاً (#2 و #3)</option>
+                    <option value="2">Slave #2 فقط</option>
+                    <option value="4">Slave #3 فقط</option>
+                  </select>
                 </div>
-
-                <div id="ota-saved-summary" class="ota-saved-summary">لم يتم حفظ شبكة إنترنت بعد.</div>
-
+                <div class="form-field">
+                  <label for="local-slave-file" class="field-label">ملف slave.bin</label>
+                  <input id="local-slave-file" type="file" accept=".bin,application/octet-stream" class="file-input">
+                </div>
+                <div id="local-slave-prog-wrap" class="upload-prog-wrap" hidden>
+                  <div class="progress-track"><div id="local-slave-prog-bar" class="progress-fill" style="width: 0%"></div></div>
+                  <span id="local-slave-prog-text" class="muted-text">0%</span>
+                </div>
                 <div class="ota-action-row">
-                  <button type="submit" id="btn-ota-save-cfg" class="btn btn-secondary">حفظ إعدادات السحابة</button>
-                  <button type="button" id="btn-ota-cloud-check" class="btn btn-primary">فحص التحديثات الآن</button>
+                  <button type="button" id="btn-local-slave-upload" class="btn btn-primary btn-sm">رفع وتحديث</button>
+                  <button type="button" id="btn-trigger-staged-slaves" class="btn btn-secondary btn-sm" hidden>إعادة إرسال المحفوظ</button>
                 </div>
-              </form>
-
-              <!-- Manifest Discovery Result -->
-              <div id="ota-manifest-box" class="manifest-box" hidden>
-                <div class="manifest-head">
-                  <div class="title-with-meta">
-                    <strong>آخر إصدار متاح:</strong>
-                    <span id="manifest-version" class="badge-version">v1.2.0</span>
-                  </div>
-                  <div class="manifest-flags">
-                    <span id="manifest-master-flag" class="badge-soft">الماستر: —</span>
-                    <span id="manifest-slave-flag" class="badge-soft">السليفات: —</span>
-                  </div>
-                </div>
-                <p id="manifest-notes" class="manifest-notes"></p>
-                <div class="ota-action-row">
-                  <button type="button" id="btn-cloud-update-all" class="btn btn-primary">تحديث الكل (السليفات أولاً ثم الماستر)</button>
-                  <button type="button" id="btn-cloud-update-slaves" class="btn btn-secondary">تحديث السليفات (2 و 3)</button>
-                  <button type="button" id="btn-cloud-update-master" class="btn btn-secondary">تحديث الماستر (1)</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Method B: Local Offline Web OTA -->
-            <div class="card">
-              <div class="card-head">
-                <div>
-                  <h2>2. التحديث المحلي بدون إنترنت (Local Offline Web OTA)</h2>
-                  <p class="muted-text">ارفع ملفات <code>.bin</code> مباشرة من هاتفك أو حاسوبك عبر شبكة <code>StageLight</code> المحلية (يتم التحقق من البايت <code>0xE9</code> تلقائياً).</p>
-                </div>
+                <p id="staged-slave-info" class="staged-info" hidden></p>
               </div>
 
-              <div class="local-ota-grid">
-                <!-- Local Slave Upload -->
-                <div class="local-ota-box">
-                  <h3>تحديث السليفات (NodeMCU #2 و #3)</h3>
-                  <p class="muted-text">يُحفظ <code>slave.bin</code> في ذاكرة الماستر (LittleFS) ثم يُرسل أمر التحديث للسليفات عبر الشبكة المحلية.</p>
-
-                  <div class="form-field">
-                    <label for="local-slave-target" class="field-label">السليفات المستهدفة</label>
-                    <select id="local-slave-target">
-                      <option value="6">السليفين معاً (#2 و #3)</option>
-                      <option value="2">Slave #2 فقط</option>
-                      <option value="4">Slave #3 فقط</option>
-                    </select>
-                  </div>
-
-                  <div class="form-field">
-                    <label for="local-slave-file" class="field-label">اختر ملف slave.bin</label>
-                    <input id="local-slave-file" type="file" accept=".bin,application/octet-stream" class="file-input">
-                  </div>
-
-                  <div id="local-slave-prog-wrap" class="upload-prog-wrap" hidden>
-                    <div class="progress-track"><div id="local-slave-prog-bar" class="progress-fill" style="width: 0%"></div></div>
-                    <span id="local-slave-prog-text" class="muted-text">0%</span>
-                  </div>
-
-                  <div class="ota-action-row">
-                    <button type="button" id="btn-local-slave-upload" class="btn btn-primary btn-sm">رفع وتحديث السليفات</button>
-                    <button type="button" id="btn-trigger-staged-slaves" class="btn btn-secondary btn-sm" hidden>إعادة إرسال الملف المحفوظ</button>
-                  </div>
-                  <p id="staged-slave-info" class="staged-info" hidden></p>
+              <div class="local-ota-box">
+                <h3>الماستر (ESP32 #1)</h3>
+                <div class="form-field">
+                  <label for="local-master-file" class="field-label">ملف master.bin</label>
+                  <input id="local-master-file" type="file" accept=".bin,application/octet-stream" class="file-input">
                 </div>
-
-                <!-- Local Master Upload -->
-                <div class="local-ota-box">
-                  <h3>تحديث الماستر (ESP32 #1)</h3>
-                  <p class="muted-text">ارفع ملف <code>master.bin</code> لتحديث الماستر مباشرة. سيعيد الماستر تشغيل نفسه خلال ثوانٍ بعد اكتمال الرفع.</p>
-
-                  <div class="form-field">
-                    <label for="local-master-file" class="field-label">اختر ملف master.bin</label>
-                    <input id="local-master-file" type="file" accept=".bin,application/octet-stream" class="file-input">
-                  </div>
-
-                  <div id="local-master-prog-wrap" class="upload-prog-wrap" hidden>
-                    <div class="progress-track"><div id="local-master-prog-bar" class="progress-fill" style="width: 0%"></div></div>
-                    <span id="local-master-prog-text" class="muted-text">0%</span>
-                  </div>
-
-                  <div class="ota-action-row">
-                    <button type="button" id="btn-local-master-upload" class="btn btn-primary btn-sm">رفع وتحديث الماستر</button>
-                  </div>
+                <div id="local-master-prog-wrap" class="upload-prog-wrap" hidden>
+                  <div class="progress-track"><div id="local-master-prog-bar" class="progress-fill" style="width: 0%"></div></div>
+                  <span id="local-master-prog-text" class="muted-text">0%</span>
+                </div>
+                <div class="ota-action-row">
+                  <button type="button" id="btn-local-master-upload" class="btn btn-primary btn-sm">رفع وتحديث الماستر</button>
                 </div>
               </div>
             </div>
@@ -694,13 +490,135 @@
     </div>
   </main>
 
+  <!-- ==================== ADD / EDIT CUE BOTTOM SHEET DIALOG ==================== -->
+  <dialog id="cue-sheet-dialog" class="cue-sheet" closedby="any" aria-labelledby="cue-form-title">
+    <form id="cue-form" class="sheet-form" novalidate>
+      <div class="sheet-header">
+        <h2 id="cue-form-title">أمر مجدول جديد</h2>
+        <button type="button" id="btn-sheet-close" class="btn-icon-ghost" aria-label="إغلاق">✕</button>
+      </div>
+
+      <div class="sheet-body">
+        <!-- Time + Target Curtains -->
+        <div class="sheet-top-grid">
+          <div class="form-field">
+            <span class="field-label">التوقيت (دقيقة : ثانية)</span>
+            <div class="time-inputs-row">
+              <input id="cue-min" name="min" type="number" min="0" max="99" value="0" inputmode="numeric" aria-label="دقيقة" required>
+              <span class="time-colon" aria-hidden="true">:</span>
+              <input id="cue-sec" name="sec" type="number" min="0" max="59" value="0" inputmode="numeric" aria-label="ثانية" required>
+              <button type="button" class="nudge-btn" data-nudge="5">+5ث</button>
+              <button type="button" class="nudge-btn" data-nudge="15">+15ث</button>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <span class="field-label">الستائر المستهدفة</span>
+            <div class="target-toggle-row" role="group" aria-label="اختيار الستائر للأمر">
+              <button type="button" class="mini-curtain-toggle" data-slot-toggle="0" aria-pressed="true">اليمين</button>
+              <button type="button" class="mini-curtain-toggle" data-slot-toggle="1" aria-pressed="true">الوسط</button>
+              <button type="button" class="mini-curtain-toggle" data-slot-toggle="2" aria-pressed="true">الشمال</button>
+              <button type="button" id="btn-sheet-all" class="mini-curtain-toggle" aria-pressed="true">الكل</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Segmented Action Category Tabs -->
+        <div class="form-field">
+          <div class="picker-head">
+            <span class="field-label">الأمر المختار</span>
+            <span id="picker-selected-label" class="picker-current">
+              <span class="swatch-dot" id="picker-selected-swatch"></span>
+              <span id="picker-selected-name">أزرق</span>
+            </span>
+          </div>
+
+          <div class="seg-switch seg-4" role="tablist" aria-label="فئات الأوامر">
+            <button type="button" class="seg-btn is-active" data-cue-cat="colors" aria-selected="true">ألوان</button>
+            <button type="button" class="seg-btn" data-cue-cat="modes" aria-selected="false">أوضاع</button>
+            <button type="button" class="seg-btn" data-cue-cat="cycle" aria-selected="false">تبديل مخصص</button>
+            <button type="button" class="seg-btn" data-cue-cat="power" aria-selected="false">طاقة</button>
+          </div>
+
+          <!-- Category 1: Colors (4x4 swatch grid) -->
+          <div id="cue-cat-colors" class="cat-pane">
+            <div id="cue-color-grid" class="sheet-color-grid" role="radiogroup" aria-label="اختيار لون"></div>
+          </div>
+
+          <!-- Category 2: Built-in Modes + Speed -->
+          <div id="cue-cat-modes" class="cat-pane" hidden>
+            <div id="cue-mode-grid" class="sheet-row-4" role="radiogroup" aria-label="أوضاع الكشاف المدمجة"></div>
+            <div id="cue-mode-speed-wrap" class="form-field mode-speed-box">
+              <label for="cue-mode-speed" class="field-label">سرعة المود</label>
+              <select id="cue-mode-speed" name="modeSpeedSteps">
+                <option value="0">افتراضي (بدون تعديل)</option>
+                <option value="1">أسرع (+1)</option>
+                <option value="2">أسرع (+2)</option>
+                <option value="3">أسرع (+3)</option>
+                <option value="4">أقصى سرعة (+4)</option>
+                <option value="-1">أبطأ (-1)</option>
+                <option value="-2">أبطأ (-2)</option>
+                <option value="-3">أبطأ (-3)</option>
+                <option value="-4">أبطأ سرعة (-4)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Category 3: Custom Multi-Color Cycle -->
+          <div id="cue-cat-cycle" class="cat-pane" hidden>
+            <div class="cycle-builder">
+              <div class="picker-head">
+                <span class="field-label">تسلسل الألوان (2 إلى 8)</span>
+                <button type="button" id="btn-cycle-clear" class="btn btn-secondary btn-xs">مسح</button>
+              </div>
+              <div id="cycle-selected-chips" class="cycle-chips" aria-label="تسلسل الألوان المختار"></div>
+              <div id="cycle-color-palette" class="cycle-palette" role="group" aria-label="لوحة ألوان التبديل"></div>
+
+              <div class="cycle-speed-box">
+                <div class="picker-head">
+                  <label for="cycle-interval-ms" class="field-label">سرعة التبديل (≥ 220ms)</label>
+                  <span id="cycle-speed-label" class="badge-soft">كل 0.50 ث</span>
+                </div>
+                <div class="cycle-speed-controls">
+                  <input id="cycle-interval-slider" type="range" min="220" max="5000" step="20" value="500" aria-label="شريط سرعة التبديل">
+                  <input id="cycle-interval-ms" type="number" min="220" max="10000" step="20" value="500" inputmode="numeric">
+                </div>
+                <div class="cycle-presets">
+                  <button type="button" class="nudge-btn cycle-preset-btn" data-ms="300">سريع 0.3ث</button>
+                  <button type="button" class="nudge-btn cycle-preset-btn" data-ms="600">متوسط 0.6ث</button>
+                  <button type="button" class="nudge-btn cycle-preset-btn" data-ms="1500">بطيء 1.5ث</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Category 4: Power & Brightness -->
+          <div id="cue-cat-power" class="cat-pane" hidden>
+            <div id="cue-power-grid" class="sheet-row-4" role="radiogroup" aria-label="أوامر الطاقة والسطوع"></div>
+          </div>
+        </div>
+
+        <!-- Optional Scene Note -->
+        <div class="form-field">
+          <label for="cue-label" class="field-label">ملاحظة المشهد (اختياري)</label>
+          <input id="cue-label" name="label" type="text" maxlength="32" placeholder="مثال: دخول المشهد الأول" autocomplete="off">
+        </div>
+      </div>
+
+      <div class="sheet-footer">
+        <button type="submit" id="btn-cue-submit" class="btn btn-primary"><span>حفظ الأمر</span></button>
+        <button type="button" id="btn-cue-cancel" class="btn btn-secondary">إلغاء</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Native Confirmation Dialog -->
-  <dialog id="confirm-dialog" class="modal-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
+  <dialog id="confirm-dialog" class="modal-dialog" closedby="any" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
     <h2 id="confirm-title">تأكيد المسح</h2>
-    <p id="confirm-desc">هل أنت متأكد من مسح جميع أوامر العرض المجدولة؟</p>
+    <p id="confirm-desc">هل أنت متأكد؟</p>
     <div class="dialog-actions">
-      <button type="button" id="confirm-ok" class="btn btn-danger">نعم، مسح الكل</button>
-      <button type="button" id="confirm-cancel" class="btn btn-secondary">إلغاء</button>
+      <button type="button" id="confirm-ok" class="btn btn-danger">نعم</button>
+      <button type="button" id="confirm-cancel" class="btn btn-secondary" autofocus>إلغاء</button>
     </div>
   </dialog>
 
