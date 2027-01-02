@@ -6,17 +6,20 @@
 #include "protocol.h"
 
 // Non-blocking single-shot NEC IR controller.
-// - Drives IR pin LOW at boot & after each frame so NPN transistor never
-//   saturates the floodlight receiver.
-// - When idle and cooldown has elapsed, transmits immediately BEFORE HTTP
-//   response returns so the browser's follow-up GET /api/state cannot collide
-//   with ESP32's software-timed 67.5ms NEC carrier.
-// - Measures recovery cooldown strictly AFTER irsend.sendNEC() completes:
+// - On ESP32: uses hardware LEDC PWM for an exact, crystal-locked 38,000 Hz
+//   carrier (33% duty) so ESP32 Core 3.x's slower digitalWrite() HAL never
+//   drifts the carrier frequency out of the floodlight receiver's 38kHz filter.
+// - Keeps IR pin strictly LOW at boot and after every frame.
+// - Measures recovery cooldown strictly AFTER the 67.5ms NEC frame completes:
 //   * 160ms guard gap after normal commands
 //   * configurable post-ON wake-up gap (default 140ms) after KEY_ON
 class IrController {
 public:
-  static const uint8_t QUEUE_CAPACITY = 24;
+  static const uint8_t  QUEUE_CAPACITY     = 24;
+  static const uint32_t IR_CARRIER_HZ      = 38000UL;
+  static const uint8_t  IR_LEDC_RES_BITS   = 8;
+  static const uint8_t  IR_LEDC_DUTY_ON    = 85;  // ~33% duty cycle
+  static const uint8_t  IR_LEDC_CHANNEL_V2 = 0;
 
   struct QueueItem {
     uint32_t code;
@@ -41,9 +44,20 @@ public:
   }
 
   void begin() {
+#if defined(ESP32)
+  #if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
+    ledcAttach(static_cast<uint8_t>(_irPin), IR_CARRIER_HZ, IR_LEDC_RES_BITS);
+    ledcWrite(static_cast<uint8_t>(_irPin), 0);
+  #else
+    ledcSetup(IR_LEDC_CHANNEL_V2, IR_CARRIER_HZ, IR_LEDC_RES_BITS);
+    ledcAttachPin(static_cast<uint8_t>(_irPin), IR_LEDC_CHANNEL_V2);
+    ledcWrite(IR_LEDC_CHANNEL_V2, 0);
+  #endif
+#else
     pinMode(_irPin, OUTPUT);
     digitalWrite(_irPin, LOW);
     _irsend.begin();
+#endif
     _head = 0;
     _tail = 0;
     _count = 0;
@@ -109,11 +123,45 @@ public:
   }
 
 private:
+#if defined(ESP32)
+  inline void carrierOn() {
+  #if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
+    ledcWrite(static_cast<uint8_t>(_irPin), IR_LEDC_DUTY_ON);
+  #else
+    ledcWrite(IR_LEDC_CHANNEL_V2, IR_LEDC_DUTY_ON);
+  #endif
+  }
+
+  inline void carrierOff() {
+  #if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
+    ledcWrite(static_cast<uint8_t>(_irPin), 0);
+  #else
+    ledcWrite(IR_LEDC_CHANNEL_V2, 0);
+  #endif
+  }
+
+  void sendNecHardware(uint32_t necCode) {
+    // Standard 32-bit NEC frame (MSB first, single-shot, 0 repeats)
+    carrierOn();  delayMicroseconds(9000);
+    carrierOff(); delayMicroseconds(4500);
+    for (int8_t bit = 31; bit >= 0; bit--) {
+      carrierOn();  delayMicroseconds(560);
+      carrierOff(); delayMicroseconds(((necCode >> bit) & 1UL) ? 1690 : 560);
+    }
+    carrierOn();  delayMicroseconds(560);
+    carrierOff();
+  }
+#endif
+
   void transmitNow(uint32_t necCode, uint8_t keyIdx) {
+#if defined(ESP32)
+    sendNecHardware(necCode);
+#else
     // Strictly single-shot NEC frame (0 repeats) to prevent floodlight flicker
     _irsend.sendNEC(necCode, IR_NEC_BITS, IR_NEC_REPEATS);
-    digitalWrite(_irPin, LOW); // Guarantee LED stays strictly OFF after frame
-    // CRITICAL: Capture timestamp AFTER sendNEC() (~67.5ms) completes!
+    digitalWrite(_irPin, LOW);
+#endif
+    // CRITICAL: Capture timestamp AFTER the ~67.5ms NEC frame completes!
     _lastSendEndMs = millis();
     _requiredGapMs = (keyIdx == KEY_ON) ? _postOnGapMs : IR_GUARD_GAP_MS;
     _hasSentOnce   = true;

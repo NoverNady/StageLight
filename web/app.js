@@ -141,9 +141,9 @@
       this.preDimBeforeOff = true;
       this.mapping = { right: 1, center: 2, left: 3 };
       this.boards = [
-        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.4.5', otaState: 'IDLE', otaDetail: '' },
-        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.4.5', otaState: 'IDLE', otaDetail: '' },
-        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.4.5', otaState: 'IDLE', otaDetail: '' }
+        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.4.6', otaState: 'IDLE', otaDetail: '' },
+        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.4.6', otaState: 'IDLE', otaDetail: '' },
+        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.4.6', otaState: 'IDLE', otaDetail: '' }
       ];
       this.otaConfig = {
         staSsid: 'TheaterWiFi',
