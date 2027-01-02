@@ -430,7 +430,7 @@ static void handlePostIdentify() {
 // Dual-Mode OTA Route Handlers (Cloud Pull + Local Offline Web OTA)
 // ============================================================================
 static void handleGetOtaStatus() {
-  SL_JSON_DOC(doc, 3072);
+  SL_JSON_DOC(doc, 5120);
 
   doc["masterVersion"] = MASTER_FW_VERSION;
   doc["showRunning"]   = otaManager.isShowRunning();
@@ -479,6 +479,15 @@ static void handleGetOtaStatus() {
   }
   mfObj["masterUpdateAvailable"] = masterUpd;
   mfObj["slaveUpdateAvailable"]  = slaveUpd;
+
+  JsonArray relArr = SL_ADD_ARRAY(mfObj, "releases");
+  for (uint8_t i = 0; i < mf.releaseCount; i++) {
+    JsonObject ro = SL_ARRAY_ADD_OBJ(relArr);
+    ro["version"]   = mf.releases[i].version;
+    ro["notes"]     = mf.releases[i].notes;
+    ro["masterUrl"] = mf.releases[i].masterUrl;
+    ro["slaveUrl"]  = mf.releases[i].slaveUrl;
+  }
 
   JsonObject job = SL_ADD_OBJECT(doc, "job");
   job["active"]   = otaManager.isBusy();
@@ -575,6 +584,7 @@ static void handlePostOtaCloudUpdate() {
 
   const char* targetStr = doc["target"] | "all";
   const uint8_t mask    = static_cast<uint8_t>((doc["slaveMask"] | 6) & 0x06);
+  const char* version   = doc["version"] | "";
 
   OtaCloudTarget target = OTA_TARGET_NONE;
   if (strcmp(targetStr, "slaves") == 0)      target = OTA_TARGET_SLAVES;
@@ -582,7 +592,7 @@ static void handlePostOtaCloudUpdate() {
   else if (strcmp(targetStr, "all") == 0)    target = OTA_TARGET_ALL;
 
   char err[128] = { 0 };
-  if (!otaManager.startCloudUpdate(target, mask, err, sizeof(err))) {
+  if (!otaManager.startCloudUpdate(target, mask, version, err, sizeof(err))) {
     sendErrorJson(409, err);
     return;
   }

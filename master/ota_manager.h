@@ -23,6 +23,7 @@
 #define OTA_STA_TIMEOUT_MS       20000UL
 #define OTA_MIN_FIRMWARE_BYTES   1024UL
 #define OTA_MAX_SLAVE_BYTES      1048576UL // 1 MB max for ESP8266 binary
+#define OTA_MAX_RELEASES         10
 
 typedef void (*OtaPumpCallback)();
 
@@ -50,6 +51,13 @@ struct OtaConfig {
   char manifestUrl[256];
 };
 
+struct OtaReleaseItem {
+  char version[FW_VERSION_MAX_LEN];
+  char notes[96];
+  char masterUrl[160];
+  char slaveUrl[160];
+};
+
 struct OtaManifestInfo {
   bool checked;
   char version[FW_VERSION_MAX_LEN];
@@ -58,6 +66,8 @@ struct OtaManifestInfo {
   char masterUrl[256];
   char slaveVersion[FW_VERSION_MAX_LEN];
   char slaveUrl[256];
+  uint8_t releaseCount;
+  OtaReleaseItem releases[OTA_MAX_RELEASES];
 };
 
 // Dual-Mode OTA Manager:
@@ -89,6 +99,9 @@ public:
     memset(&_cfg, 0, sizeof(_cfg));
     strncpy(_cfg.manifestUrl, OTA_DEFAULT_MANIFEST_URL, sizeof(_cfg.manifestUrl) - 1);
     memset(&_manifest, 0, sizeof(_manifest));
+    _selectedVersion[0] = '\0';
+    _activeMasterUrl[0] = '\0';
+    _activeSlaveUrl[0]  = '\0';
     _jobMessage[0] = '\0';
     _jobError[0] = '\0';
     _localUploadError[0] = '\0';
@@ -321,7 +334,7 @@ public:
     return true;
   }
 
-  bool startCloudUpdate(OtaCloudTarget target, uint8_t slaveMask, char* errOut, size_t errOutSize) {
+  bool startCloudUpdate(OtaCloudTarget target, uint8_t slaveMask, const char* version, char* errOut, size_t errOutSize) {
     if (!validateCanStart(errOut, errOutSize)) return false;
     if (_cfg.staSsid[0] == '\0') {
       snprintf(errOut, errOutSize, "أدخل اسم شبكة الواي فاي للإنترنت أولاً");
@@ -336,16 +349,41 @@ public:
       return false;
     }
 
+    // Resolve URLs for requested release version (supports both upgrade and rollback)
+    _selectedVersion[0] = '\0';
+    _activeMasterUrl[0] = '\0';
+    _activeSlaveUrl[0]  = '\0';
+    if (version && version[0] != '\0') {
+      for (uint8_t i = 0; i < _manifest.releaseCount; i++) {
+        if (strcmp(_manifest.releases[i].version, version) == 0) {
+          strncpy(_selectedVersion, _manifest.releases[i].version, sizeof(_selectedVersion) - 1);
+          strncpy(_activeMasterUrl, _manifest.releases[i].masterUrl, sizeof(_activeMasterUrl) - 1);
+          strncpy(_activeSlaveUrl,  _manifest.releases[i].slaveUrl,  sizeof(_activeSlaveUrl) - 1);
+          break;
+        }
+      }
+      if (_selectedVersion[0] == '\0' && _manifest.checked &&
+          strcmp(_manifest.version, version) != 0) {
+        snprintf(errOut, errOutSize, "الإصدار المطلوب غير موجود في قائمة الإصدارات");
+        return false;
+      }
+    }
+    if (_activeMasterUrl[0] == '\0' && _manifest.checked) {
+      strncpy(_selectedVersion, _manifest.version, sizeof(_selectedVersion) - 1);
+      strncpy(_activeMasterUrl, _manifest.masterUrl, sizeof(_activeMasterUrl) - 1);
+      strncpy(_activeSlaveUrl,  _manifest.slaveUrl,  sizeof(_activeSlaveUrl) - 1);
+    }
+
     _cloudTarget = target;
     _targetSlaveMask = (slaveMask & 0x06) ? (slaveMask & 0x06) : 0x06;
     _jobError[0] = '\0';
     _jobProgress = 5;
 
     if (target == OTA_TARGET_MASTER) {
-      setMessage("جارٍ بدء تحديث الماستر من السحابة...");
+      setMessage("جارٍ بدء تثبيت الماستر من السحابة...");
       _phase = JOB_CLOUD_UPDATE_MASTER;
     } else {
-      setMessage("جارٍ الاتصال بالسحابة لتحميل تحديث السليفات...");
+      setMessage("جارٍ الاتصال بالسحابة لتحميل إصدار السليفات...");
       _phase = JOB_CLOUD_DOWNLOAD_SLAVE;
     }
     _phaseStartedMs = millis();
@@ -698,7 +736,7 @@ private:
 #if ARDUINOJSON_VERSION_MAJOR >= 7
     JsonDocument doc;
 #else
-    DynamicJsonDocument doc(2048);
+    DynamicJsonDocument doc(4096);
 #endif
     if (deserializeJson(doc, payload)) {
       failJob("ملف manifest.json غير صالح (خطأ JSON)");
@@ -717,6 +755,7 @@ private:
       return false;
     }
 
+    memset(&_manifest, 0, sizeof(_manifest));
     _manifest.checked = true;
     strncpy(_manifest.version, topVer[0] ? topVer : mVer, sizeof(_manifest.version) - 1);
     ShowEngine::copyUtf8Safe(_manifest.notes, sizeof(_manifest.notes), notes);
@@ -725,8 +764,33 @@ private:
     strncpy(_manifest.slaveVersion, sVer, sizeof(_manifest.slaveVersion) - 1);
     strncpy(_manifest.slaveUrl, sUrl, sizeof(_manifest.slaveUrl) - 1);
 
-    Serial.printf("[OTA] Manifest OK: v%s (Master=%s, Slave=%s)\n",
-                  _manifest.version, _manifest.masterVersion, _manifest.slaveVersion);
+    // Parse optional releases history array (newest first, up to OTA_MAX_RELEASES)
+    JsonArray relArr = doc["releases"].as<JsonArray>();
+    if (!relArr.isNull()) {
+      for (JsonVariant v : relArr) {
+        if (_manifest.releaseCount >= OTA_MAX_RELEASES) break;
+        JsonObject ro = v.as<JsonObject>();
+        if (ro.isNull()) continue;
+        const char* rv = ro["version"] | "";
+        if (rv[0] == '\0') continue;
+        OtaReleaseItem& item = _manifest.releases[_manifest.releaseCount++];
+        strncpy(item.version, rv, sizeof(item.version) - 1);
+        ShowEngine::copyUtf8Safe(item.notes, sizeof(item.notes), ro["notes"] | "");
+        strncpy(item.masterUrl, ro["masterUrl"] | "", sizeof(item.masterUrl) - 1);
+        strncpy(item.slaveUrl,  ro["slaveUrl"]  | "", sizeof(item.slaveUrl) - 1);
+      }
+    }
+    if (_manifest.releaseCount == 0) {
+      OtaReleaseItem& item = _manifest.releases[0];
+      strncpy(item.version, _manifest.version, sizeof(item.version) - 1);
+      ShowEngine::copyUtf8Safe(item.notes, sizeof(item.notes), _manifest.notes);
+      strncpy(item.masterUrl, _manifest.masterUrl, sizeof(item.masterUrl) - 1);
+      strncpy(item.slaveUrl,  _manifest.slaveUrl,  sizeof(item.slaveUrl) - 1);
+      _manifest.releaseCount = 1;
+    }
+
+    Serial.printf("[OTA] Manifest OK: v%s (%u releases)\n",
+                  _manifest.version, static_cast<unsigned int>(_manifest.releaseCount));
     return true;
   }
 
@@ -747,13 +811,14 @@ private:
   void runCloudDownloadSlaveBlocking() {
     if (!connectTemporarySta()) return;
 
-    if (!_manifest.checked || _manifest.slaveUrl[0] == '\0') {
+    if (!_manifest.checked || (_activeSlaveUrl[0] == '\0' && _manifest.slaveUrl[0] == '\0')) {
       if (!fetchManifestWithActiveSta()) {
         restorePureAp();
         return;
       }
     }
-    if (_manifest.slaveUrl[0] == '\0') {
+    const char* slaveUrl = _activeSlaveUrl[0] ? _activeSlaveUrl : _manifest.slaveUrl;
+    if (slaveUrl[0] == '\0') {
       restorePureAp();
       failJob("رابط slave.bin غير موجود في manifest.json");
       return;
@@ -766,7 +831,7 @@ private:
     WiFiClient plainClient;
     WiFiClientSecure tlsClient;
     HTTPClient http;
-    if (!beginHttpWithRedirects(http, plainClient, tlsClient, _manifest.slaveUrl)) {
+    if (!beginHttpWithRedirects(http, plainClient, tlsClient, slaveUrl)) {
       restorePureAp();
       failJob("فشل الاتصال برابط تحميل slave.bin");
       return;
@@ -947,13 +1012,14 @@ private:
   void runCloudUpdateMasterBlocking() {
     if (!connectTemporarySta()) return;
 
-    if (!_manifest.checked || _manifest.masterUrl[0] == '\0') {
+    if (!_manifest.checked || (_activeMasterUrl[0] == '\0' && _manifest.masterUrl[0] == '\0')) {
       if (!fetchManifestWithActiveSta()) {
         restorePureAp();
         return;
       }
     }
-    if (_manifest.masterUrl[0] == '\0') {
+    const char* masterUrl = _activeMasterUrl[0] ? _activeMasterUrl : _manifest.masterUrl;
+    if (masterUrl[0] == '\0') {
       restorePureAp();
       failJob("رابط master.bin غير موجود في manifest.json");
       return;
@@ -967,7 +1033,7 @@ private:
     WiFiClient plainClient;
     WiFiClientSecure tlsClient;
     HTTPClient http;
-    if (!beginHttpWithRedirects(http, plainClient, tlsClient, _manifest.masterUrl)) {
+    if (!beginHttpWithRedirects(http, plainClient, tlsClient, masterUrl)) {
       restorePureAp();
       _udp.setBoardOtaStatus(BOARD_ID_MASTER, "ERROR", "فشل الاتصال بالرابط");
       failJob("فشل الاتصال برابط تحميل master.bin");
@@ -1081,6 +1147,9 @@ private:
   bool _fsReady;
   OtaConfig       _cfg;
   OtaManifestInfo _manifest;
+  char            _selectedVersion[FW_VERSION_MAX_LEN];
+  char            _activeMasterUrl[256];
+  char            _activeSlaveUrl[256];
 
   OtaJobPhase    _phase;
   OtaCloudTarget _cloudTarget;

@@ -422,19 +422,20 @@
             </form>
 
             <div id="ota-manifest-box" class="manifest-box" hidden>
-              <div class="manifest-head">
-                <div class="title-with-meta">
-                  <strong>الإصدار المتاح:</strong>
-                  <span id="manifest-version" class="badge-version">v1.4.1</span>
+              <div class="form-field">
+                <div class="field-label-row">
+                  <label for="ota-version-select" class="field-label">اختر الإصدار للتثبيت (ترقية أو رجوع لإصدار قديم)</label>
+                  <span id="manifest-version" class="badge-version">v1.4.4</span>
                 </div>
-                <div class="manifest-flags">
-                  <span id="manifest-master-flag" class="badge-soft">الماستر: —</span>
-                  <span id="manifest-slave-flag" class="badge-soft">السليفات: —</span>
-                </div>
+                <select id="ota-version-select" aria-label="اختيار إصدار السوفت وير"></select>
+              </div>
+              <div class="manifest-flags">
+                <span id="manifest-master-flag" class="badge-soft">الماستر: —</span>
+                <span id="manifest-slave-flag" class="badge-soft">السليفات: —</span>
               </div>
               <p id="manifest-notes" class="manifest-notes"></p>
               <div class="ota-action-row">
-                <button type="button" id="btn-cloud-update-all" class="btn btn-primary">تحديث الكل (السليفات ثم الماستر)</button>
+                <button type="button" id="btn-cloud-update-all" class="btn btn-primary">تثبيت للكل (السليفات ثم الماستر)</button>
                 <button type="button" id="btn-cloud-update-slaves" class="btn btn-secondary">السليفات (2 و 3)</button>
                 <button type="button" id="btn-cloud-update-master" class="btn btn-secondary">الماستر (1)</button>
               </div>

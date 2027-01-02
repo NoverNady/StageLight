@@ -8,5 +8,43 @@
   "slave": {
     "version": "1.4.3",
     "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.3/slave.bin"
-  }
+  },
+  "releases": [
+    {
+      "version": "1.4.3",
+      "notes": "fix(v1.4.3): fix Slave 3s Wi-Fi reconnect loop and Master IR HTTP collision",
+      "masterUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.4.3/master.bin",
+      "slaveUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.4.3/slave.bin"
+    },
+    {
+      "version": "1.4.2",
+      "notes": "ui(v1.4.2): calm dark mobile-first theater console redesign",
+      "masterUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.4.2/master.bin",
+      "slaveUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.4.2/slave.bin"
+    },
+    {
+      "version": "1.4.1",
+      "notes": "ui(v1.4.1): remove transition type field from timeline cue form",
+      "masterUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.4.1/master.bin",
+      "slaveUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.4.1/slave.bin"
+    },
+    {
+      "version": "1.3.1",
+      "notes": "v1.3.1: Streamline mobile UI layout and zero-scroll 4-tab bar",
+      "masterUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.3.1/master.bin",
+      "slaveUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.3.1/slave.bin"
+    },
+    {
+      "version": "1.3.0",
+      "notes": "v1.3.0: Non-blocking lighting transitions and Red wake-up flash mitigation",
+      "masterUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.3.0/master.bin",
+      "slaveUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.3.0/slave.bin"
+    },
+    {
+      "version": "1.2.0",
+      "notes": "v1.2.0: Timeline audit fixes, remote family sync, and diagnostic test show",
+      "masterUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.2.0/master.bin",
+      "slaveUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.2.0/slave.bin"
+    }
+  ]
 }

@@ -218,20 +218,41 @@ jobs:
                   encoding="utf-8",
               ).strip()
 
+          path = Path("ota/manifest.json")
+          prev_releases = []
+          if path.exists():
+              try:
+                  old = json.loads(path.read_text(encoding="utf-8"))
+                  if isinstance(old.get("releases"), list):
+                      prev_releases = [r for r in old["releases"] if isinstance(r, dict) and r.get("version")]
+              except Exception:
+                  prev_releases = []
+
+          master_url = f"https://github.com/{repository}/releases/download/{tag}/master.bin"
+          slave_url = f"https://github.com/{repository}/releases/download/{tag}/slave.bin"
+          new_entry = {
+              "version": version,
+              "notes": notes[:90],
+              "masterUrl": master_url,
+              "slaveUrl": slave_url,
+          }
+          releases = [new_entry] + [r for r in prev_releases if r.get("version") != version]
+          releases = releases[:10]
+
           manifest = {
               "version": version,
               "notes": notes,
               "master": {
                   "version": version,
-                  "url": f"https://github.com/{repository}/releases/download/{tag}/master.bin",
+                  "url": master_url,
               },
               "slave": {
                   "version": version,
-                  "url": f"https://github.com/{repository}/releases/download/{tag}/slave.bin",
+                  "url": slave_url,
               },
+              "releases": releases,
           }
 
-          path = Path("ota/manifest.json")
           path.write_text(
               json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8",

@@ -8,7 +8,7 @@
 // ============================================================================
 // Firmware Versioning
 // ============================================================================
-#define FW_VERSION                "1.4.3"
+#define FW_VERSION                "1.4.4"
 #define MASTER_FW_VERSION         FW_VERSION
 #define SLAVE_FW_VERSION          FW_VERSION
 #define FW_VERSION_MAX_LEN        16

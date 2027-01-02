@@ -141,9 +141,9 @@
       this.preDimBeforeOff = true;
       this.mapping = { right: 1, center: 2, left: 3 };
       this.boards = [
-        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.4.3', otaState: 'IDLE', otaDetail: '' },
-        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.4.3', otaState: 'IDLE', otaDetail: '' },
-        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.4.3', otaState: 'IDLE', otaDetail: '' }
+        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.4.4', otaState: 'IDLE', otaDetail: '' },
+        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.4.4', otaState: 'IDLE', otaDetail: '' },
+        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.4.4', otaState: 'IDLE', otaDetail: '' }
       ];
       this.otaConfig = {
         staSsid: 'TheaterWiFi',
@@ -687,12 +687,19 @@
       this.scheduleMock(700, () => {
         this.otaManifest = {
           checked: true,
-          version: '1.2.0',
-          notes: 'تحسينات واجهة العرض وسرعة الاستجابة ودعم التحديث اللاسلكي',
-          masterVersion: '1.2.0',
-          masterUrl: 'https://github.com/example/StageLight/releases/download/v1.2.0/master.bin',
-          slaveVersion: '1.2.0',
-          slaveUrl: 'https://github.com/example/StageLight/releases/download/v1.2.0/slave.bin'
+          version: '1.4.4',
+          notes: 'دعم اختيار الإصدارات السابقة والتراجع من الواجهة',
+          masterVersion: '1.4.4',
+          masterUrl: 'https://github.com/NoverNady/StageLight/releases/download/v1.4.4/master.bin',
+          slaveVersion: '1.4.4',
+          slaveUrl: 'https://github.com/NoverNady/StageLight/releases/download/v1.4.4/slave.bin',
+          releases: [
+            { version: '1.4.4', notes: 'دعم اختيار الإصدارات السابقة والتراجع من الواجهة' },
+            { version: '1.4.3', notes: 'إصلاح حلقة اتصال السليفات وتداخل IR' },
+            { version: '1.4.2', notes: 'تصميم جديد هادئ ومناسب للموبايل' },
+            { version: '1.3.1', notes: 'واجهة مضغوطة وتدرجات ألوان ناعمة' },
+            { version: '1.2.0', notes: 'مزامنة عائلات الريموت وعرض الاختبار' }
+          ]
         };
         this.otaJob = { active: false, mode: 'CLOUD_CHECK', phase: 'DONE', progress: 100, message: 'تم فحص التحديثات والعودة لوضع AP على القناة 1', error: '' };
       });
@@ -721,11 +728,11 @@
       });
     }
 
-    startMockCloudUpdate(target, slaveMask = 6) {
+    startMockCloudUpdate(target, slaveMask = 6, selectedVer = '') {
       this.assertOtaAllowed();
       if (!this.otaConfig.staSsid) throw new Error('أدخل اسم شبكة الواي فاي للإنترنت أولاً');
       this.clearMockOtaTimers();
-      const targetVer = this.otaManifest.version || '1.2.0';
+      const targetVer = selectedVer || this.otaManifest.version || '1.4.4';
 
       if (target === 'master') {
         this.otaJob = { active: true, mode: 'CLOUD_MASTER', phase: 'UPDATING_MASTER', progress: 35, message: 'جارٍ تحميل master.bin من السحابة...', error: '' };
@@ -825,7 +832,7 @@
           case 'GET /api/ota/scan':          return mockBackend.scanMockWifi();
           case 'POST /api/ota/config':       return mockBackend.saveOtaConfig(body || {});
           case 'POST /api/ota/cloud/check':  return mockBackend.startMockCloudCheck();
-          case 'POST /api/ota/cloud/update': return mockBackend.startMockCloudUpdate(body?.target, body?.slaveMask);
+          case 'POST /api/ota/cloud/update': return mockBackend.startMockCloudUpdate(body?.target, body?.slaveMask, body?.version || '');
           case 'POST /api/ota/slaves/trigger': return mockBackend.triggerMockStagedSlaves(body?.mask);
           default:                           return { ok: false, error: 'Unknown mock route' };
         }
@@ -902,7 +909,7 @@
     scanOtaWifi:       () => api.request('GET', '/api/ota/scan'),
     saveOtaConfig:     (cfg) => api.request('POST', '/api/ota/config', cfg),
     cloudCheck:        () => api.request('POST', '/api/ota/cloud/check'),
-    cloudUpdate:       (target, slaveMask) => api.request('POST', '/api/ota/cloud/update', { target, slaveMask }),
+    cloudUpdate:       (target, slaveMask, version = '') => api.request('POST', '/api/ota/cloud/update', { target, slaveMask, version }),
     triggerStagedSlaves: (mask) => api.request('POST', '/api/ota/slaves/trigger', { mask })
   };
 
@@ -1056,6 +1063,7 @@
     btnOtaSaveCfg:       document.getElementById('btn-ota-save-cfg'),
     btnOtaCloudCheck:    document.getElementById('btn-ota-cloud-check'),
     otaManifestBox:      document.getElementById('ota-manifest-box'),
+    otaVersionSelect:    document.getElementById('ota-version-select'),
     manifestVersion:     document.getElementById('manifest-version'),
     manifestMasterFlag:  document.getElementById('manifest-master-flag'),
     manifestSlaveFlag:   document.getElementById('manifest-slave-flag'),
@@ -2148,20 +2156,36 @@
       }
     }
 
-    // Manifest result box
+    // Manifest result box + Version Picker (upgrade or downgrade)
     const mf = status.manifest || {};
     dom.otaManifestBox.hidden = !mf.checked;
     const anyUpdate = Boolean(mf.masterUpdateAvailable || mf.slaveUpdateAvailable);
     dom.otaUpdateDot.hidden = !anyUpdate;
     if (mf.checked) {
-      dom.manifestVersion.textContent = `v${mf.version || '?'}`;
-      dom.manifestMasterFlag.textContent = mf.masterUpdateAvailable
-        ? `الماستر: متاح v${mf.masterVersion}`
-        : `الماستر: مُحدّث (v${mf.masterVersion})`;
-      dom.manifestSlaveFlag.textContent = mf.slaveUpdateAvailable
-        ? `السليفات: متاح v${mf.slaveVersion}`
-        : `السليفات: مُحدّثة (v${mf.slaveVersion})`;
-      dom.manifestNotes.textContent = mf.notes || 'لا توجد ملاحظات إصدار.';
+      const releases = (Array.isArray(mf.releases) && mf.releases.length > 0)
+        ? mf.releases
+        : [{ version: mf.version || '?', notes: mf.notes || '' }];
+      const curMasterVer = status.masterVersion || '';
+      const prevSelected = dom.otaVersionSelect.value;
+      const sig = releases.map((r) => r.version).join('|') + '@' + curMasterVer;
+      if (dom.otaVersionSelect.dataset.sig !== sig) {
+        dom.otaVersionSelect.dataset.sig = sig;
+        const optFrag = document.createDocumentFragment();
+        releases.forEach((rel, idx) => {
+          const opt = document.createElement('option');
+          opt.value = rel.version;
+          const tags = [];
+          if (idx === 0) tags.push('الأحدث');
+          if (curMasterVer && rel.version === curMasterVer) tags.push('الحالي');
+          opt.textContent = tags.length ? `v${rel.version} (${tags.join(' • ')})` : `v${rel.version}`;
+          optFrag.appendChild(opt);
+        });
+        dom.otaVersionSelect.replaceChildren(optFrag);
+        if (prevSelected && releases.some((r) => r.version === prevSelected)) {
+          dom.otaVersionSelect.value = prevSelected;
+        }
+      }
+      updateSelectedReleaseMeta();
     }
 
     // Staged slave.bin status
@@ -2285,20 +2309,40 @@
     }
   }
 
+  function updateSelectedReleaseMeta() {
+    const status = appState.otaStatus;
+    if (!status || !status.manifest || !status.manifest.checked) return;
+    const mf = status.manifest;
+    const releases = (Array.isArray(mf.releases) && mf.releases.length > 0)
+      ? mf.releases
+      : [{ version: mf.version || '?', notes: mf.notes || '' }];
+    const chosenVer = dom.otaVersionSelect.value || releases[0].version;
+    const rel = releases.find((r) => r.version === chosenVer) || releases[0];
+    const curMaster = status.masterVersion || '';
+    dom.manifestVersion.textContent = `v${rel.version}`;
+    dom.manifestMasterFlag.textContent = curMaster === rel.version
+      ? `الماستر: نفس الإصدار (v${curMaster})`
+      : `الماستر: v${curMaster || '?'} → v${rel.version}`;
+    dom.manifestSlaveFlag.textContent = `السليفات: تثبيت v${rel.version}`;
+    dom.manifestNotes.textContent = rel.notes || mf.notes || 'لا توجد ملاحظات إصدار.';
+  }
+
   function requestCloudUpdate(target) {
+    const chosenVer = (dom.otaVersionSelect && dom.otaVersionSelect.value) || '';
+    const verTxt = chosenVer ? ` (الإصدار v${chosenVer})` : '';
     const labels = {
-      all:    'تحديث السليفات (2 و 3) أولاً ثم تحديث وإعادة تشغيل الماستر (1)',
-      slaves: 'تحميل slave.bin وتحديث السليفات (2 و 3)',
-      master: 'تحميل master.bin وتحديث وإعادة تشغيل الماستر (1)'
+      all:    `تثبيت${verTxt} على السليفات (2 و 3) أولاً ثم الماستر (1)`,
+      slaves: `تحميل وتثبيت slave.bin${verTxt} على السليفات (2 و 3)`,
+      master: `تحميل وتثبيت master.bin${verTxt} على الماستر (1) وإعادة تشغيله`
     };
     openConfirmDialog(
-      'تأكيد التحديث السحابي (OTA)',
-      `سيتم ${labels[target]}. لا تفصل الكهرباء عن اللوحات أثناء التحديث.`,
-      'بدء التحديث الآن',
+      `تأكيد التثبيت السحابي${verTxt}`,
+      `سيتم ${labels[target]}. لا تفصل الكهرباء عن اللوحات أثناء التثبيت.`,
+      'بدء التثبيت الآن',
       async () => {
         try {
-          await api.cloudUpdate(target, 6);
-          showToast('بدأ التحديث السحابي — تابع التقدم أسفل اللوحات', 'info');
+          await api.cloudUpdate(target, 6, chosenVer);
+          showToast(`بدأ التثبيت السحابي${verTxt} — تابع التقدم أعلاه`, 'info');
           await syncOtaStatusNow();
         } catch (err) {
           showToast(err.message, 'error');
@@ -2621,6 +2665,7 @@
     dom.btnOtaScanWifi.addEventListener('click', handleScanOtaWifi);
     dom.otaCloudConfigForm.addEventListener('submit', handleSaveOtaConfig);
     dom.btnOtaCloudCheck.addEventListener('click', handleCloudCheck);
+    dom.otaVersionSelect.addEventListener('change', updateSelectedReleaseMeta);
     dom.btnCloudUpdateAll.addEventListener('click', () => requestCloudUpdate('all'));
     dom.btnCloudUpdateSlaves.addEventListener('click', () => requestCloudUpdate('slaves'));
     dom.btnCloudUpdateMaster.addEventListener('click', () => requestCloudUpdate('master'));
