@@ -1,12 +1,12 @@
 {
-  "version": "1.4.2",
-  "notes": "ui(v1.4.2): calm dark mobile-first theater console redesign",
+  "version": "1.4.3",
+  "notes": "fix(v1.4.3): fix Slave 3s Wi-Fi reconnect loop and Master IR HTTP collision",
   "master": {
-    "version": "1.4.2",
-    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.2/master.bin"
+    "version": "1.4.3",
+    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.3/master.bin"
   },
   "slave": {
-    "version": "1.4.2",
-    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.2/slave.bin"
+    "version": "1.4.3",
+    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.3/slave.bin"
   }
 }
