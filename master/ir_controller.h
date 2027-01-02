@@ -6,16 +6,17 @@
 #include "protocol.h"
 
 // Non-blocking single-shot NEC IR controller.
-// - Drives IR pin LOW at boot so NPN transistor never saturates floodlight receiver.
-// - Defers transmission out of HTTP/UDP handlers (~12ms settle) so Wi-Fi TX
-//   interrupts finish before bit-banging the 67.5ms NEC frame.
+// - Drives IR pin LOW at boot & after each frame so NPN transistor never
+//   saturates the floodlight receiver.
+// - When idle and cooldown has elapsed, transmits immediately BEFORE HTTP
+//   response returns so the browser's follow-up GET /api/state cannot collide
+//   with ESP32's software-timed 67.5ms NEC carrier.
 // - Measures recovery cooldown strictly AFTER irsend.sendNEC() completes:
 //   * 160ms guard gap after normal commands
 //   * configurable post-ON wake-up gap (default 140ms) after KEY_ON
 class IrController {
 public:
-  static const uint8_t  QUEUE_CAPACITY     = 24;
-  static const uint16_t WIFI_SETTLE_GAP_MS = 12;
+  static const uint8_t QUEUE_CAPACITY = 24;
 
   struct QueueItem {
     uint32_t code;
@@ -29,7 +30,6 @@ public:
       _tail(0),
       _count(0),
       _lastSendEndMs(0),
-      _settleUntilMs(0),
       _requiredGapMs(IR_GUARD_GAP_MS),
       _postOnGapMs(IR_POST_ON_GAP_MS),
       _hasSentOnce(false) {}
@@ -48,7 +48,6 @@ public:
     _tail = 0;
     _count = 0;
     _lastSendEndMs = 0;
-    _settleUntilMs = 0;
     _requiredGapMs = IR_GUARD_GAP_MS;
     _hasSentOnce = false;
   }
@@ -58,13 +57,14 @@ public:
     return enqueueCode(getIrCode(family, keyIdx), keyIdx);
   }
 
-  // Always enqueues non-blockingly so HTTP/UDP packets flush before IR bit-banging.
+  // Transmits immediately when bus is idle & cooldown elapsed; otherwise queues.
   bool enqueueCode(uint32_t necCode, uint8_t keyIdx = KEY_WHITE) {
     if (necCode == 0) return false;
 
     const unsigned long now = millis();
-    if (_count == 0) {
-      _settleUntilMs = now + WIFI_SETTLE_GAP_MS;
+    if (_count == 0 && (!_hasSentOnce || (now - _lastSendEndMs) >= _requiredGapMs)) {
+      transmitNow(necCode, keyIdx);
+      return true;
     }
 
     if (_count >= QUEUE_CAPACITY) {
@@ -84,9 +84,6 @@ public:
     if (_count == 0) return;
 
     const unsigned long now = millis();
-    if (static_cast<long>(now - _settleUntilMs) < 0) {
-      return;
-    }
     if (_hasSentOnce && (now - _lastSendEndMs) < _requiredGapMs) {
       return;
     }
@@ -129,7 +126,6 @@ private:
   uint8_t _tail;
   uint8_t _count;
   unsigned long _lastSendEndMs;
-  unsigned long _settleUntilMs;
   unsigned long _requiredGapMs;
   unsigned long _postOnGapMs;
   bool _hasSentOnce;

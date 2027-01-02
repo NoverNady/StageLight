@@ -107,12 +107,13 @@ static unsigned long irRequiredGapMs = IR_GUARD_GAP_MS;
 static bool          irHasSentOnce   = false;
 
 // Heartbeat, Master dead-link watchdog & Wi-Fi reconnection tracking
-static const unsigned long MASTER_SILENCE_TIMEOUT_MS = 4500UL; // 3 missed HBs (1.5s each)
-static const unsigned long WIFI_RECONNECT_RETRY_MS   = 3000UL; // Fast 3s AP retry for live shows
+static const unsigned long MASTER_SILENCE_TIMEOUT_MS = 6500UL; // 4 missed HBs (1.5s each)
+static const unsigned long WIFI_RECONNECT_RETRY_MS   = 8000UL; // Never abort mid-DHCP handshake
 static unsigned long lastHbMs         = 0;
 static unsigned long lastMasterRxMs   = 0;
 static bool          wasConnected     = false;
 static unsigned long lastReconnectTry = 0;
+static uint8_t       reconnectCount   = 0;
 
 // Serial CLI buffer for optional "SETID 2/3", "SETFAM FF/F7", "ID" helpers
 static char   serialLine[32];
@@ -493,7 +494,13 @@ static void forceCleanWifiReconnect(const char* reason) {
   WiFi.mode(WIFI_STA);
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(STAGELIGHT_AP_SSID, STAGELIGHT_AP_PASS);
+  // Alternate fast Channel-1 direct connect with full-channel scan fallback
+  if ((reconnectCount % 2) == 0) {
+    WiFi.begin(STAGELIGHT_AP_SSID, STAGELIGHT_AP_PASS, STAGELIGHT_AP_CHANNEL);
+  } else {
+    WiFi.begin(STAGELIGHT_AP_SSID, STAGELIGHT_AP_PASS);
+  }
+  reconnectCount++;
   const unsigned long now = millis();
   lastReconnectTry = now;
   lastMasterRxMs   = now;
@@ -519,9 +526,9 @@ static void maintainWiFi() {
     sendHeartbeat();
   } else if (connected && wasConnected) {
     // Watchdog: if Master was power-cycled, ESP8266 may stay stuck on a stale
-    // association without seeing Deauth. Force clean re-scan if silent > 4.5s!
+    // association without seeing Deauth. Force clean re-scan if silent > 6.5s!
     if ((now - lastMasterRxMs) >= MASTER_SILENCE_TIMEOUT_MS) {
-      forceCleanWifiReconnect("Master silent >4.5s");
+      forceCleanWifiReconnect("Master silent >6.5s");
     }
   } else if (!connected) {
     if (wasConnected) {
@@ -601,7 +608,8 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(STAGELIGHT_AP_SSID, STAGELIGHT_AP_PASS);
+  WiFi.begin(STAGELIGHT_AP_SSID, STAGELIGHT_AP_PASS, STAGELIGHT_AP_CHANNEL);
+  reconnectCount   = 1;
   lastReconnectTry = millis();
   lastMasterRxMs   = millis();
 }
