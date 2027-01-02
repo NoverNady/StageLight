@@ -1,15 +1,21 @@
 {
-  "version": "1.4.4",
-  "notes": "feat(v1.4.4): OTA release version picker for upgrade or rollback to older versions",
+  "version": "1.4.5",
+  "notes": "fix(v1.4.5): serialize Web UI HTTP requests to prevent ESP32 WebServer 5s freeze",
   "master": {
-    "version": "1.4.4",
-    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.4/master.bin"
+    "version": "1.4.5",
+    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.5/master.bin"
   },
   "slave": {
-    "version": "1.4.4",
-    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.4/slave.bin"
+    "version": "1.4.5",
+    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.5/slave.bin"
   },
   "releases": [
+    {
+      "version": "1.4.5",
+      "notes": "fix(v1.4.5): serialize Web UI HTTP requests to prevent ESP32 WebServer 5s freeze",
+      "masterUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.4.5/master.bin",
+      "slaveUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.4.5/slave.bin"
+    },
     {
       "version": "1.4.4",
       "notes": "feat(v1.4.4): OTA release version picker for upgrade or rollback to older versions",
