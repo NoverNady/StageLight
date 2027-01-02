@@ -141,9 +141,9 @@
       this.preDimBeforeOff = true;
       this.mapping = { right: 1, center: 2, left: 3 };
       this.boards = [
-        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.4.4', otaState: 'IDLE', otaDetail: '' },
-        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.4.4', otaState: 'IDLE', otaDetail: '' },
-        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.4.4', otaState: 'IDLE', otaDetail: '' }
+        { id: 1, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.1', lastSeenMs: 0,   version: '1.4.5', otaState: 'IDLE', otaDetail: '' },
+        { id: 2, online: true, family: 'FF', reportedFamily: 'FF', familySynced: true, ip: '192.168.4.2', lastSeenMs: 320, version: '1.4.5', otaState: 'IDLE', otaDetail: '' },
+        { id: 3, online: true, family: 'F7', reportedFamily: 'F7', familySynced: true, ip: '192.168.4.3', lastSeenMs: 510, version: '1.4.5', otaState: 'IDLE', otaDetail: '' }
       ];
       this.otaConfig = {
         staSsid: 'TheaterWiFi',
@@ -813,6 +813,9 @@
   // ==========================================================================
   const mockBackend = IS_MOCK_MODE ? new MockEsp32Backend() : null;
 
+  let httpQueue = Promise.resolve();
+  let httpPendingCount = 0;
+
   const api = {
     async request(method, path, body) {
       if (IS_MOCK_MODE) {
@@ -838,17 +841,38 @@
         }
       }
 
-      const opts = { method, headers: {} };
-      if (body !== undefined) {
-        opts.headers['Content-Type'] = 'application/json';
-        opts.body = JSON.stringify(body);
+      // Serialize all HTTP requests to ESP32 so mobile browsers (Chrome/Brave)
+      // never open parallel TCP sockets that trigger ESP32 WebServer's 5s wait.
+      const runFetch = async () => {
+        const opts = { method, headers: {}, cache: 'no-store' };
+        if (body !== undefined) {
+          opts.headers['Content-Type'] = 'application/json';
+          opts.body = JSON.stringify(body);
+        }
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timeoutMs = path.includes('/ota/scan') ? 15000 : 4000;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+        if (ctrl) opts.signal = ctrl.signal;
+        try {
+          const res = await fetch(path, opts);
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+          }
+          return data;
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      };
+
+      httpPendingCount++;
+      const p = httpQueue.then(runFetch, runFetch);
+      httpQueue = p.catch(() => {});
+      try {
+        return await p;
+      } finally {
+        httpPendingCount = Math.max(0, httpPendingCount - 1);
       }
-      const res = await fetch(path, opts);
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || `HTTP ${res.status}`);
-      }
-      return data;
     },
 
     uploadFirmware(path, file, isMaster, slaveMask, onProgress) {
@@ -2694,6 +2718,18 @@
     }
   }
 
+  function scheduleNextPoll() {
+    const running = appState.serverState && appState.serverState.playback === 'RUNNING';
+    const otaBusy = Boolean(appState.otaStatus && appState.otaStatus.job && appState.otaStatus.job.active);
+    const delayMs = IS_MOCK_MODE ? 250 : ((running || otaBusy) ? 550 : 1200);
+    appState.pollTimer = setTimeout(async () => {
+      if (httpPendingCount === 0) {
+        await syncStateNow(false);
+      }
+      scheduleNextPoll();
+    }, delayMs);
+  }
+
   async function init() {
     initTabs();
     buildLiveKeypad();
@@ -2706,8 +2742,8 @@
     await syncStateNow(true);
     await syncOtaStatusNow(true);
 
-    // Poll ESP32 (or Mock backend) at 500ms while smooth clock updates every 150ms
-    appState.pollTimer = setInterval(() => syncStateNow(false), IS_MOCK_MODE ? 250 : 600);
+    // Non-overlapping adaptive poll while smooth clock updates every 150ms
+    scheduleNextPoll();
     setInterval(renderPlaybackFrame, 150);
   }
 

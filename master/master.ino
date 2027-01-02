@@ -758,6 +758,7 @@ void setup() {
     sendErrorJson(404, "Not found");
   });
 
+  server.enableDelay(false);
   server.begin();
   Serial.println("[StageLight] HTTP server listening on port 80.");
 }
