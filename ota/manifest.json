@@ -1,15 +1,21 @@
 {
-  "version": "1.4.3",
-  "notes": "fix(v1.4.3): fix Slave 3s Wi-Fi reconnect loop and Master IR HTTP collision",
+  "version": "1.4.4",
+  "notes": "feat(v1.4.4): OTA release version picker for upgrade or rollback to older versions",
   "master": {
-    "version": "1.4.3",
-    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.3/master.bin"
+    "version": "1.4.4",
+    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.4/master.bin"
   },
   "slave": {
-    "version": "1.4.3",
-    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.3/slave.bin"
+    "version": "1.4.4",
+    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.4/slave.bin"
   },
   "releases": [
+    {
+      "version": "1.4.4",
+      "notes": "feat(v1.4.4): OTA release version picker for upgrade or rollback to older versions",
+      "masterUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.4.4/master.bin",
+      "slaveUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.4.4/slave.bin"
+    },
     {
       "version": "1.4.3",
       "notes": "fix(v1.4.3): fix Slave 3s Wi-Fi reconnect loop and Master IR HTTP collision",
