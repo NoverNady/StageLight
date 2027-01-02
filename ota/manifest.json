@@ -1,15 +1,21 @@
 {
-  "version": "1.4.5",
-  "notes": "fix(v1.4.5): serialize Web UI HTTP requests to prevent ESP32 WebServer 5s freeze",
+  "version": "1.4.6",
+  "notes": "fix(v1.4.6): use hardware 38kHz LEDC PWM carrier for ESP32 Master IR",
   "master": {
-    "version": "1.4.5",
-    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.5/master.bin"
+    "version": "1.4.6",
+    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.6/master.bin"
   },
   "slave": {
-    "version": "1.4.5",
-    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.5/slave.bin"
+    "version": "1.4.6",
+    "url": "https://github.com/NoverNady/StageLight/releases/download/v1.4.6/slave.bin"
   },
   "releases": [
+    {
+      "version": "1.4.6",
+      "notes": "fix(v1.4.6): use hardware 38kHz LEDC PWM carrier for ESP32 Master IR",
+      "masterUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.4.6/master.bin",
+      "slaveUrl": "https://github.com/NoverNady/StageLight/releases/download/v1.4.6/slave.bin"
+    },
     {
       "version": "1.4.5",
       "notes": "fix(v1.4.5): serialize Web UI HTTP requests to prevent ESP32 WebServer 5s freeze",
